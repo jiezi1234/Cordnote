@@ -13,8 +13,8 @@ internal sealed partial class Dashboard
     // Both the coss form and the offline native fallback edit the same draft controls.
     private sealed record Setting(string Id, string Label, FrameworkElement Control, string Help = "", bool Folder = false)
     {
-        public string Kind => Control switch { CheckBox => "switch", ComboBox => "choice", TextBox => Folder ? "folder" : "text", System.Windows.Controls.Button => "button", _ => "info" };
-        public object? Value => Control switch { CheckBox c => c.IsChecked == true, ComboBox c => c.SelectedIndex, TextBox t => t.Text, TextBlock t => t.Text, _ => null };
+        public string Kind => Control switch { CheckBox => "switch", ComboBox => "choice", TextBox => Folder ? "folder" : "text", ShortcutSettingButton => "shortcut", System.Windows.Controls.Button => "button", _ => "info" };
+        public object? Value => Control switch { CheckBox c => c.IsChecked == true, ComboBox c => c.SelectedIndex, TextBox t => t.Text, TextBlock t => t.Text, ShortcutSettingButton b => b.Gesture, _ => null };
         public string[]? Choices => Control is ComboBox combo ? combo.Items.Cast<object>().Select(item => item is UiText.Locale locale ? locale.Name : item.ToString()!).ToArray() : null;
     }
     private sealed record SettingGroup(string Id, string Title, Setting[] Fields);
@@ -28,7 +28,11 @@ internal sealed partial class Dashboard
             => new(id, T(label), control, T(help), folder);
         Setting Toggle(string id, CheckBox box, string help = "") => new(id, (string)box.Content, box, T(help));
         shortcutEnabled.Checked += (_, _) => showShortcut.IsEnabled = hideShortcut.IsEnabled = true;
-        shortcutEnabled.Unchecked += (_, _) => showShortcut.IsEnabled = hideShortcut.IsEnabled = false;
+        shortcutEnabled.Unchecked += (_, _) => { StopShortcutRecording(); showShortcut.IsEnabled = hideShortcut.IsEnabled = false; };
+        showShortcut.Click += (_, _) => StartShortcutRecording("showShortcut", showShortcut);
+        hideShortcut.Click += (_, _) => StartShortcutRecording("hideShortcut", hideShortcut);
+        showShortcut.LostKeyboardFocus += (_, _) => { if (recordingShortcut?.Control == showShortcut) StopShortcutRecording(); };
+        hideShortcut.LostKeyboardFocus += (_, _) => { if (recordingShortcut?.Control == hideShortcut) StopShortcutRecording(); };
         var retry = Button(T("重试当前注册"), () => { library?.Desktop?.RetryShortcut(); UpdateShortcutHint(); SendSettingInfo(); });
         return [
             new("sources", T("来源与设置"), [
@@ -43,7 +47,7 @@ internal sealed partial class Dashboard
                 Field("capacity", "晾衣绳容量", capacity, "两类各限当前屏幕容量的一半，超额仅将同类最早加入的项目移入历史。图片与文字共用整条绳子，可自由混排和拖动排序。")]),
             new("shortcuts", T("快捷键与启动"), [
                 Toggle("shortcutEnabled", shortcutEnabled),
-                Field("showShortcut", "显示快捷键", showShortcut, "默认 Ctrl+Down（↓）显示，Ctrl+Up（↑）收回；重复按不会反向切换。留空可单独关闭，冲突时保留原设置。"),
+                Field("showShortcut", "显示快捷键", showShortcut, "点击并按下组合键。录制时按 Delete 清除，按 Esc 取消。"),
                 Field("hideShortcut", "收回快捷键", hideShortcut, "组合至少包含 Ctrl 或 Alt，可增加 Shift；支持字母、数字、Up/Down（↑/↓）和 F1–F24（不含 F12）。关闭后仍可使用顶部悬停或托盘。"),
                 Field("shortcutStatus", "全局快捷键", interactionHint), Field("retry", "重试当前注册", retry),
                 Toggle("login", login, "登录时启动到托盘，不弹出控制面板。移动便携版目录后，请从新位置打开应用并重新保存设置以更新启动路径。Windows 的启动应用设置可能另外禁用此项。")]),
@@ -66,7 +70,8 @@ internal sealed partial class Dashboard
             foreach (var field in group.Fields)
             {
                 AutomationProperties.SetName(field.Control, field.Label);
-                var row = field.Control is CheckBox or System.Windows.Controls.Button ? field.Control :
+                if (field.Control is ShortcutSettingButton shortcut) shortcut.SetResourceReference(StyleProperty, typeof(Button));
+                var row = field.Control is CheckBox || field.Kind == "button" ? field.Control :
                     Field(field.Label, field.Folder ? FolderRow((TextBox)field.Control) : field.Control);
                 fields.Children.Add(row);
                 if (field.Help.Length > 0) { row.ToolTip = field.Help; AutomationProperties.SetHelpText(field.Control, field.Help); }

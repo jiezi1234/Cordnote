@@ -10,6 +10,7 @@ internal sealed class ShelfHotKeys : IDisposable
 {
     private Dictionary<string, HotKey> keys = new(StringComparer.Ordinal);
     private readonly Action show, hide;
+    internal Func<string, bool>? RecordGesture { get; set; }
     public string ShowGesture { get; private set; }
     public string HideGesture { get; private set; }
     public bool ShowRegistered => IsRegistered(ShowGesture);
@@ -30,6 +31,7 @@ internal sealed class ShelfHotKeys : IDisposable
     internal void Dispatch(string gesture)
     {
         if (!IsRegistered(gesture)) return;
+        if (RecordGesture?.Invoke(gesture) == true) return;
         if (gesture == ShowGesture) show();
         else if (gesture == HideGesture) hide();
     }

@@ -1,4 +1,8 @@
 {
+  "请按组合键": "Press shortcut",
+  "组合键无效": "Invalid shortcut",
+  "未设置快捷键": "No shortcut",
+  "点击并按下组合键。录制时按 Delete 清除，按 Esc 取消。": "Click and press a shortcut. While recording, press Delete to clear or Esc to cancel.",
   "已保存": "Saved",
   "导入": "Import",
   "打开 GitHub 主页 @jiezi1234": "Open GitHub profile @jiezi1234",

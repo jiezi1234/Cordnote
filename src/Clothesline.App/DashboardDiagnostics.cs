@@ -60,7 +60,7 @@ internal static class DashboardDiagnostics
                     await Web($"var el = document.getElementById('{id}'); el.value = '{index}'; el.dispatchEvent(new Event('change', {{ bubbles: true }}))");
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
-                Check("coss-settings-share-one-page", await Web("document.querySelectorAll('.settings-sheet section[data-slot=card]').length === 4 && document.querySelectorAll('[role=switch]').length === 7 && document.querySelectorAll('select').length === 5 && document.querySelectorAll('input:not([type=hidden])').length >= 7") == "true");
+                Check("coss-settings-share-one-page", await Web("document.querySelectorAll('.settings-sheet section[data-slot=card]').length === 4 && document.querySelectorAll('[role=switch]').length === 7 && document.querySelectorAll('select').length === 5 && document.querySelectorAll('#sources input').length === 5 && !!document.querySelector('#history-search') && document.querySelectorAll('button.shortcut-recorder').length === 2") == "true");
                 await Task.Delay(400); // Allow the composition surface to present its first frame.
                 Capture(dashboard, Path.Combine(directory, "dashboard-empty.png"));
                 var files = DemoAssets.Create(Path.Combine(directory, "fixtures", Guid.NewGuid().ToString("N")));
@@ -206,9 +206,29 @@ internal static class DashboardDiagnostics
                 Check("saving-applies-draft-across-sections", runtime.Store.LoadSettings().ScreenshotFolder == chosen && runtime.Store.LoadSettings().CardSizePercent == 120 && runtime.Settings.Paused && !dashboard.HasUnsavedChanges && !Action("保存设置").IsEnabled);
                 Check("saving-protection-persists-and-applies-to-running-controller", runtime.Settings.RevealProtectionSeconds == 30 && runtime.Store.LoadSettings().RevealProtectionSeconds == 30 && shelf.RevealProtectionSeconds == 30);
                 Click("恢复收集"); dashboard.ShowDesktopSettings(); dashboard.UpdateLayout();
-                var show = Named<TextBox>("显示快捷键"); var hide = Named<TextBox>("收回快捷键"); show.Text = hide.Text;
-                Click("保存设置"); Check("failed-save-keeps-draft-and-persisted-settings", dashboard.HasUnsavedChanges && show.Text == hide.Text && runtime.Store.LoadSettings().ShowShortcut == "Ctrl+Down");
-                Click("撤销更改"); Check("discard-restores-persisted-shortcuts", !dashboard.HasUnsavedChanges && show.Text == "Ctrl+Down" && hide.Text == "Ctrl+Up");
+                async Task<bool> StartRecorder(string id)
+                {
+                    await Web($"document.getElementById('{id}').click()");
+                    return await WaitForWeb($"document.getElementById('{id}').getAttribute('aria-pressed') === 'true'");
+                }
+                Task<string> TypeShortcut(string id, string keyOptions) =>
+                    Web($"document.getElementById('{id}').dispatchEvent(new KeyboardEvent('keydown', {{bubbles:true, cancelable:true, {keyOptions}}}))");
+                var show = Named<ShortcutSettingButton>("显示快捷键");
+                var hide = Named<ShortcutSettingButton>("收回快捷键");
+                var windowCount = app.Windows.Count;
+                Check("recorder-starts-inline-without-opening-window", await StartRecorder("showShortcut") && app.Windows.Count == windowCount);
+                await TypeShortcut("showShortcut", "key:'K', shiftKey:true");
+                Check("recorder-keeps-listening-after-invalid-combination", await WaitForWeb("document.getElementById('showShortcut').textContent.includes('组合键无效') || document.getElementById('showShortcut').textContent.includes('Invalid shortcut')") && show.Gesture == "Ctrl+Down");
+                await TypeShortcut("showShortcut", "key:'#', code:'Digit3', ctrlKey:true, shiftKey:true");
+                Check("recorded-shortcut-updates-draft-and-coss-button", await WaitForWeb("document.getElementById('showShortcut').textContent.includes('Ctrl+Shift+3')") && show.Gesture == "Ctrl+Shift+3" && dashboard.HasUnsavedChanges && runtime.Store.LoadSettings().ShowShortcut == "Ctrl+Down");
+                await StartRecorder("hideShortcut");
+                await TypeShortcut("hideShortcut", "key:'Escape'");
+                Check("escape-cancels-inline-without-hiding-panel", await WaitForWeb("document.getElementById('hideShortcut').getAttribute('aria-pressed') === 'false'") && hide.Gesture == "Ctrl+Up" && dashboard.IsVisible);
+                await StartRecorder("showShortcut");
+                await TypeShortcut("showShortcut", "key:'ArrowUp', ctrlKey:true");
+                await WaitForWeb("document.getElementById('showShortcut').textContent.includes('Ctrl+Up')");
+                Click("保存设置"); Check("failed-save-keeps-draft-and-persisted-settings", dashboard.HasUnsavedChanges && show.Gesture == hide.Gesture && runtime.Store.LoadSettings().ShowShortcut == "Ctrl+Down");
+                Click("撤销更改"); Check("discard-restores-persisted-shortcuts", !dashboard.HasUnsavedChanges && show.Gesture == "Ctrl+Down" && hide.Gesture == "Ctrl+Up");
                 Capture(dashboard, Path.Combine(directory, "dashboard-shortcuts.png"));
                 dashboard.ShowSources(); dashboard.UpdateLayout(); Capture(dashboard, Path.Combine(directory, "dashboard-sources.png"));
                 dashboard.ShowAppearance(); dashboard.UpdateLayout();

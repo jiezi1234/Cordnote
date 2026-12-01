@@ -6,6 +6,7 @@ using System.Text.Json;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using Clothesline.Core;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
@@ -29,6 +30,7 @@ internal sealed partial class Dashboard
             var core = settingsWeb.CoreWebView2;
             core.Settings.AreDefaultContextMenusEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
+            core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.Settings.IsStatusBarEnabled = false;
             // NavigateToString starts a data: navigation and gives the loaded document an about:blank origin.
             bool initialNavigation = true;
@@ -51,6 +53,7 @@ internal sealed partial class Dashboard
     private void ShowNativeSettings()
     {
         webConnected = false;
+        StopShortcutRecording();
         settingsWeb.Visibility = Visibility.Collapsed;
         SetNativePanels(Visibility.Visible);
         settingsLoaded.TrySetResult(false);
@@ -108,6 +111,12 @@ internal sealed partial class Dashboard
                 case "media": RunMediaAction(msg); break;
                 case "text-preview": _ = SendTextPreview(msg); break;
                 case "hide": Hide(); break;
+                case "shortcut-key":
+                case "shortcut-cancel":
+                    if (recordingShortcut is not { } target || target.Id != msg.GetProperty("id").GetString()) return;
+                    if (msg.GetProperty("type").GetString() == "shortcut-cancel") StopShortcutRecording();
+                    else RecordShortcutKey(msg.GetProperty("key").GetString() ?? "", (ModifierKeys)msg.GetProperty("modifiers").GetInt32());
+                    break;
                 case "edit":
                 case "activate":
                     if (msg.GetProperty("version").GetInt32() != draftVersion || !settingsById.TryGetValue(msg.GetProperty("id").GetString() ?? "", out var field)) return;

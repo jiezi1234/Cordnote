@@ -43,6 +43,11 @@ internal static class PreferencesDiagnostics
                 var showCalls = 0; var hideCalls = 0;
                 using var pair = new ShelfHotKeys(() => { showCalls++; shelf.Show(); }, () => { hideCalls++; shelf.HideFromShortcut(); }, originalKey, originalHide);
                 Check("both-shortcuts-register", pair.ShowRegistered && pair.HideRegistered);
+                string? recorded = null;
+                pair.RecordGesture = gesture => { recorded = gesture; return true; };
+                pair.Dispatch(originalKey);
+                pair.RecordGesture = null;
+                Check("recording-routes-existing-shortcut-without-triggering-action", recorded == originalKey && pair.ShowRegistered && showCalls == 0);
                 pair.Dispatch(originalKey); pair.Dispatch(originalKey);
                 Check("show-twice-keeps-empty-shelf-visible", shelf.Visible && showCalls == 2 && hideCalls == 0);
                 pair.Dispatch(originalHide); pair.Dispatch(originalHide);

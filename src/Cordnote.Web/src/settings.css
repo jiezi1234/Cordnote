@@ -89,7 +89,11 @@ h2 svg { width: 17px; height: 17px; flex: none; stroke-width: 1.6; color: #53555
 .field label { flex: 0 1 auto; color: #43444a; font-weight: 460; white-space: nowrap; }
 .field-switch label { cursor: pointer; }
 .field-switch [role=switch] { --thumb-size: 16px; }
-.field-folder, .field-text, .field-choice { display: grid; grid-template-columns: var(--label-width, 34%) minmax(0, 1fr); }
+.field-folder, .field-text, .field-choice, .field-shortcut { display: grid; grid-template-columns: var(--label-width, 34%) minmax(0, 1fr); }
+.field .shortcut-recorder { width: 100%; min-width: 0; height: 24px; justify-content: space-between; padding-inline: 7px; border-radius: 5px; font-size: 12px; }
+.shortcut-recorder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.shortcut-recorder[aria-pressed=true] { border-color: var(--color-ring); background: var(--color-accent); }
+.shortcut-recorder svg { flex: none; width: 13px; height: 13px; }
 html[lang=en] .fields { --label-width: 42%; }
 .field .input-wrap, .choice { position: relative; min-width: 0; width: 100%; }
 .field .input-wrap > span { display: flex; border-radius: 5px; box-shadow: none; }

@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Check, ChevronDown, FolderOpen, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, Keyboard, RefreshCw } from "lucide-react";
 import { Card } from "../vendor/coss/card";
 import { Button } from "../vendor/coss/button";
 import { Input } from "../vendor/coss/input";
@@ -14,7 +14,8 @@ type Field = { id: string; label: string; help: string; kind: string; choices?: 
 type Group = { id: string; title: string; fields: Field[] };
 type Configuration = { type: "init"; lang: string; browse: string; groups: Group[] };
 type Message = Configuration | { type: "focus"; id: string } | { type: "draft"; version: number; values: Values }
-  | { type: "info"; values: Values } | ({ type: "library" } & MediaSnapshot);
+  | { type: "info"; values: Values } | ({ type: "library" } & MediaSnapshot)
+  | { type: "shortcut-recording"; id: string; prompt: string; hint: string } | { type: "shortcut-recording"; id: null };
 const host = window.chrome?.webview;
 const labels: Record<string, [string, string]> = {
   sources: ["来源目录", "Folders"], collection: ["收集", "Collection"], shortcuts: ["快捷键与启动", "Shortcuts & startup"], appearance: ["外观", "Appearance"],
@@ -31,6 +32,7 @@ function Settings() {
   const [config, setConfig] = useState<Configuration>();
   const [values, setValues] = useState<Values>({});
   const [media, setMedia] = useState<MediaSnapshot>({ shelf: [], history: [] });
+  const [recording, setRecording] = useState<{ id: string; prompt: string; hint: string } | null>(null);
   const version = useRef(0);
   const panel = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -45,6 +47,7 @@ function Settings() {
           break;
         }
         case "library": setMedia({ shelf: message.shelf, history: message.history }); break;
+        case "shortcut-recording": setRecording(message.id === null ? null : message); break;
         case "draft": version.current = message.version; setValues(current => ({ ...current, ...message.values })); break;
         case "info": setValues(current => ({ ...current, ...message.values })); break;
       }
@@ -72,7 +75,7 @@ function Settings() {
     if (!config) return;
     host?.postMessage({ type: "mounted" });
     const keydown = (event: KeyboardEvent) => {
-      if (!event.defaultPrevented && !event.isComposing && event.key === "Escape" && !document.querySelector('[role="menu"]'))
+      if (!event.defaultPrevented && !event.repeat && !event.isComposing && event.key === "Escape" && !document.querySelector('[role="menu"]'))
         host?.postMessage({ type: "hide" });
     };
     window.addEventListener("keydown", keydown);
@@ -100,6 +103,29 @@ function Settings() {
     const common = { id: f.id, title: help, "aria-description": help };
     let control: React.ReactNode;
     if (f.kind === "switch") control = <Switch {...common} checked={value === true} onCheckedChange={v => edit(f.id, v)} />;
+    else if (f.kind === "shortcut") {
+      const current = String(value || t("未设置", "Not set"));
+      const capture = recording?.id === f.id ? recording : null;
+      const cancel = () => host?.postMessage({ type: "shortcut-cancel", id: f.id });
+      control = <Button {...common} className="shortcut-recorder" variant="outline" size="xs"
+        disabled={!values.shortcutEnabled} aria-label={f.label + " · " + (capture?.prompt ?? current)}
+        aria-pressed={capture !== null} aria-description={capture?.hint ?? help} title={capture?.hint ?? current + "\n" + help}
+        onClick={event => {
+          event.currentTarget.focus();
+          if (capture) cancel(); else activate(f.id);
+        }}
+        onBlur={cancel}
+        onKeyDown={event => {
+          if (!capture || event.key === "Tab" && !event.ctrlKey && !event.altKey && !event.metaKey) return;
+          event.preventDefault();
+          if (event.repeat || ["Control", "Alt", "AltGraph", "Shift", "Meta"].includes(event.key)) return;
+          const digit = /^Digit([0-9])$/.exec(event.code);
+          const key = digit ? digit[1] : event.code.startsWith("Numpad") ? event.code
+            : event.key === "ArrowUp" ? "Up" : event.key === "ArrowDown" ? "Down" : event.key;
+          const modifiers = (event.altKey ? 1 : 0) | (event.ctrlKey ? 2 : 0) | (event.shiftKey ? 4 : 0) | (event.metaKey ? 8 : 0);
+          host?.postMessage({ type: "shortcut-key", id: f.id, key, modifiers });
+        }}><span>{capture?.prompt ?? current}</span>{!capture && <Keyboard aria-hidden="true" />}</Button>;
+    }
     else if (f.kind === "choice") control = <div className="choice">
       <select {...common} className={selectTriggerVariants()} value={String(value ?? -1)} onChange={event => edit(f.id, Number(event.target.value))}>
         {(value == null || value === -1) && <option value="-1" />}
@@ -118,7 +144,6 @@ function Settings() {
       control = <div className={folder ? "input-wrap folder-input" : "input-wrap"}>
         <Input {...common} nativeInput autoComplete="off" spellCheck={false} value={String(value ?? "")}
           title={folder && value ? String(value) + "\n" + help : help}
-          disabled={(f.id === "showShortcut" || f.id === "hideShortcut") && !values.shortcutEnabled}
           onChange={event => edit(f.id, event.target.value)} />
         {folder && <Button variant="ghost" size="icon-xs" title={f.label + " · " + config!.browse} aria-label={f.label + " · " + config!.browse} onClick={() => activate(f.id)}><FolderOpen /></Button>}
       </div>;
@@ -128,6 +153,7 @@ function Settings() {
     </div>;
   }
   return <main ref={panel}>
+    <span className="sr-only" role="status">{recording?.prompt} {recording?.hint}</span>
     <MediaLibraries media={media} lang={config.lang} reduceMotion={values.motion === true}
       send={(scope, id, action) => host?.postMessage({ type: "media", scope, id, action })} />
     <div className="settings-sheet">{config.groups.map(group => {

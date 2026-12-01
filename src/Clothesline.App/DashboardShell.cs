@@ -45,7 +45,8 @@ internal sealed partial class Dashboard : Window
     private readonly LibraryRuntime? library;
     private readonly ListBox history = new(), historyText = new(), shelfList = new();
     private readonly TextBlock status = new(), draftStatus = new();
-    private readonly TextBox screenshot = new(), videoFolder = new(), showShortcut = new(), hideShortcut = new(), historySearch = new();
+    private readonly TextBox screenshot = new(), videoFolder = new(), historySearch = new();
+    private readonly ShortcutSettingButton showShortcut = new(), hideShortcut = new();
     private readonly TextBox[] extras = [new(), new(), new()];
     private readonly CheckBox clipboard = new() { Content = T("收集剪贴板图片和文字（默认开启）") };
     private readonly CheckBox popup = new() { Content = T("新项目加入时短暂展开") };
@@ -104,7 +105,13 @@ internal sealed partial class Dashboard : Window
         BuildNativeSettings();
         Content = CreateDesktop(controller, quit);
         UiAccessibility.Install(this); UiAccessibility.LiveStatus(this, status);
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape && !settingsWeb.IsKeyboardFocusWithin) { Hide(); e.Handled = true; } };
+        PreviewKeyDown += (_, e) =>
+        {
+            if (HandleNativeShortcutKey(e)) return;
+            if (e.Key == Key.Escape && !e.IsRepeat && !settingsWeb.IsKeyboardFocusWithin) { Hide(); e.Handled = true; }
+        };
+        Deactivated += (_, _) => StopShortcutRecording();
+        IsVisibleChanged += (_, _) => { if (!IsVisible) StopShortcutRecording(); };
         controller.Status += SetStatus;
         if (library is not null) { library.Status += SetStatus; library.Changed += UpdateHistory; FillSettings(); UpdateHistory(); }
         else { savedFingerprint = DraftFingerprint(); SetStatus(T("界面诊断模式：没有启用收集。")); }
