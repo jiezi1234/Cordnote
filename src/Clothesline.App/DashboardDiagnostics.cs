@@ -76,12 +76,25 @@ internal static class DashboardDiagnostics
                 Check("shelf-displays-note-body", await WaitForWeb("document.querySelector('#shelf-stage .note-cover p')?.textContent === 'A short dashboard note.'"));
                 Check("shelf-mixed-entries-and-copy", await WaitForWeb("document.querySelector('#shelf-stage .file-cover') && document.querySelector('[data-library=shelf] [data-action=copy]')?.disabled === false && document.querySelector('[data-library=shelf] .counter')?.textContent.endsWith('/ 4')"));
                 Check("coverflow-renders-local-thumbnails", await WaitForWeb("[...document.querySelectorAll('#shelf-stage img')].filter(img => img.naturalWidth > 0 && img.src.startsWith('https://thumbnails.cordnote.invalid/')).length === 3"));
-                Check("coverflow-centers-selection-and-tilts-neighbors", await Web("document.querySelector('#shelf-stage [data-active=true]')?.dataset.offset === '0' && [...document.querySelectorAll('#shelf-stage [data-active=false]')].some(el => Math.abs(new DOMMatrix(getComputedStyle(el).transform).m13) > .1)") == "true");
+                Check("paper-line-centers-selection-and-tilts-neighbors", await Web("document.querySelector('#shelf-stage [data-active=true]')?.dataset.offset === '0' && [...document.querySelectorAll('#shelf-stage [data-active=false]')].some(el => Math.abs(new DOMMatrix(getComputedStyle(el).transform).m12) > .02)") == "true");
                 var firstId = await Web($"document.querySelector('{shelfCaption}').dataset.selected");
                 await Web("document.getElementById('shelf-stage').dispatchEvent(new KeyboardEvent('keydown', {key:'ArrowRight', bubbles:true}))");
                 Check("coverflow-keyboard-updates-caption", await WaitForWeb($"document.querySelector('{shelfCaption}').dataset.selected !== {firstId}"));
                 await Task.Delay(330);
-                Check("image-edit-command-follows-media-type", await Web("!!document.querySelector('[data-library=shelf] [data-action=edit]') === !!document.querySelector('#shelf-stage [data-active=true] img')") == "true");
+                Check("shelf-image-uses-a-single-view-and-edit-command", await Web("""
+                    (() => {
+                      const toolbar = document.querySelector('[data-library=shelf] .media-actions');
+                      const label = toolbar?.querySelector('[data-action=preview]')?.getAttribute('aria-label');
+                      const image = !!document.querySelector('#shelf-stage [data-active=true] img');
+                      return !!label && !toolbar.querySelector('[data-action=edit]') && /编辑|edit/.test(label) === image;
+                    })()
+                    """) == "true");
+                Check("paper-line-navigation-stays-above-covers", await Web("""
+                    (() => [...document.querySelectorAll('.rack-navigation button')].every(button => {
+                      const r = button.getBoundingClientRect();
+                      return button.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+                    }))()
+                    """) == "true");
                 await Web("document.querySelector('[data-library=shelf] .rack-navigation button:last-child').click()");
                 await Task.Delay(330);
                 Check("coverflow-navigation-follows-selection", await Web("document.querySelector('#shelf-stage [data-active=true]').dataset.cover === document.querySelector('[data-library=shelf] .caption').dataset.selected") == "true");
@@ -165,11 +178,19 @@ internal static class DashboardDiagnostics
                 Capture(dashboard, Path.Combine(directory, "dashboard-shelf.png"));
                 var entry = runtime.Store.Entries(EntryState.Shelf).First(item => !MediaFiles.IsText(item.Path)); runtime.Store.Archive(entry.Id, LibraryRuntime.Now);
                 dashboard.ShowHistory(); dashboard.UpdateLayout();
-                Check("history-restore-enabled-for-selected-record", await WaitForWeb($"document.querySelector('[data-library=history] .caption')?.dataset.selected === {JsonSerializer.Serialize(entry.Id)} && !document.querySelector('[data-action=restore]').disabled"));
+                Check("history-restore-enabled-for-selected-record", await WaitForWeb($"document.querySelector('[data-media-scope=history] .caption')?.dataset.selected === {JsonSerializer.Serialize(entry.Id)} && !document.querySelector('[data-action=restore]').disabled"));
+                Check("history-copy-available-alongside-restore", await Web("document.querySelector('[data-media-scope=history] [data-action=copy]')?.disabled === false && !!document.querySelector('[data-media-scope=history] [data-action=restore]')") == "true");
+                Check("history-image-uses-a-single-view-and-edit-command", await Web("""
+                    (() => {
+                      const toolbar = document.querySelector('[data-media-scope=history] .media-actions');
+                      const preview = toolbar?.querySelector('[data-action=preview]');
+                      return !!preview && !toolbar.querySelector('[data-action=edit]') && /编辑|edit/.test(preview.getAttribute('aria-label'));
+                    })()
+                    """) == "true");
                 await SetInput("history-search", "not-a-fixture-" + Guid.NewGuid().ToString("N"));
-                Check("history-search-has-no-destructive-side-effects", await WaitForWeb("!document.querySelector('[data-action=restore]') && !!document.querySelector('#history-stage .gallery-empty')") && runtime.Store.Find(entry.Id)?.State == EntryState.History && File.Exists(entry.Path));
+                Check("history-search-has-no-destructive-side-effects", await WaitForWeb("!document.querySelector('[data-action=restore]') && !!document.querySelector('#media-list .gallery-empty') && !!document.querySelector('#shelf-stage .gallery-empty')") && runtime.Store.Find(entry.Id)?.State == EntryState.History && File.Exists(entry.Path));
                 await SetInput("history-search", Path.GetFileName(entry.Path).ToUpperInvariant());
-                Check("history-search-matches-file-name-case-insensitively", await WaitForWeb("!!document.querySelector('[data-library=history] .caption')"));
+                Check("history-search-matches-file-name-case-insensitively", await WaitForWeb("!!document.querySelector('[data-media-scope=history] .caption')"));
                 await SetInput("history-search", ""); Capture(dashboard, Path.Combine(directory, "dashboard-history.png"));
                 await Web("document.querySelector('[data-action=restore]').click()"); await Task.Delay(150); dashboard.ShowShelfList();
                 Check("history-restore-returns-original-file-to-shelf", runtime.Store.Find(entry.Id)?.State == EntryState.Shelf && File.Exists(entry.Path));
@@ -180,14 +201,36 @@ internal static class DashboardDiagnostics
                     runtime.Store.Archive(added.Id, LibraryRuntime.Now);
                 }
                 dashboard.ShowShelfList(); await Web("document.activeElement.blur()");
-                Check("history-coverflow-loads-local-images", await WaitForWeb("[...document.querySelectorAll('#history-stage img')].filter(i => i.naturalWidth > 0).length === 3"));
+                await Web("document.querySelector('[data-scope=history]').click()");
+                Check("history-list-loads-local-thumbnails", await WaitForWeb("[...document.querySelectorAll('#media-list [role=option] img')].filter(i => i.naturalWidth > 0).length === 3"));
+                await Web("document.getElementById('media-list').dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }))");
+                Check("history-keyboard-selection-updates-actions", await WaitForWeb("document.querySelector('#media-list [role=option]:last-child[aria-selected=true]')?.dataset.mediaId === document.querySelector('[data-media-scope=history] .caption')?.dataset.selected"));
+                await Web("document.querySelector('#media-list [role=option]:first-child').click()");
+                const string synchronizedCover = "document.querySelector('#shelf-stage [data-active=true]')?.dataset.offset === '0' && document.querySelector('#shelf-stage [data-active=true]').dataset.cover === document.querySelector('#media-list [aria-selected=true]')?.dataset.mediaId";
+                Check("history-click-scrolls-to-the-selected-cover", await WaitForWeb($"document.querySelector('#media-list [role=option]:first-child[aria-selected=true]') !== null && ({synchronizedCover})"));
+                await Web("document.querySelector('[data-scope=shelf]').click()");
+                Check("switching-to-shelf-restores-shelf-cards-and-actions", await WaitForWeb($"document.querySelector('[data-media-scope=shelf] [data-action=copy]') !== null && document.querySelectorAll('#media-list [role=option]').length === 4 && ({synchronizedCover})"));
+                await Web("document.querySelector('[data-scope=history]').click()");
+                Check("switching-back-restores-history-selection", await WaitForWeb($"document.querySelector('[data-media-scope=history] [data-action=restore]') !== null && document.querySelector('#media-list [role=option]:first-child[aria-selected=true]') !== null && ({synchronizedCover})"));
                 await Task.Delay(400); Capture(dashboard, Path.Combine(directory, "dashboard-gallery.png"));
                 var note = runtime.Store.Entries(EntryState.Shelf).Single(item => item.Path == notePath);
                 runtime.Store.Archive(note.Id, LibraryRuntime.Now);
                 dashboard.ShowHistory();
                 await SetInput("history-search", "sample-note.txt");
-                Check("history-displays-note-body", await WaitForWeb("document.querySelector('#history-stage .note-cover p')?.textContent === 'A short dashboard note.'"));
+                Check("history-displays-note-body-on-the-paper-line", await WaitForWeb("document.querySelector('#shelf-stage [data-active=true] .note-cover p')?.textContent === 'A short dashboard note.'"));
                 await SetInput("history-search", "");
+                foreach (var item in files)
+                {
+                    var path = Path.Combine(Path.GetDirectoryName(item.Path)!, item.Title + " (2).png"); File.Copy(item.Path, path);
+                    var added = runtime.Store.Add(path, Ownership.External, "Fixture", Guid.NewGuid().ToString("N"), LibraryRuntime.Now, 25);
+                    runtime.Store.Archive(added.Id, LibraryRuntime.Now);
+                }
+                dashboard.ShowHistory();
+                Check("history-has-scrollable-rows", await WaitForWeb("document.getElementById('media-list').scrollHeight > document.getElementById('media-list').clientHeight"));
+                await Web("document.getElementById('media-list').scrollTop = 0; document.querySelector('#media-list [role=option]:first-child').click()");
+                var selectedBeforeScroll = await Web("document.querySelector('#media-list [aria-selected=true]').dataset.mediaId");
+                await Web("var mediaList = document.getElementById('media-list'); mediaList.scrollTop = mediaList.scrollHeight");
+                Check("scrolling-history-follows-visible-items", await WaitForWeb($"document.querySelector('#media-list [aria-selected=true]')?.dataset.mediaId !== {selectedBeforeScroll} && ({synchronizedCover})"));
                 dashboard.ShowSources(); dashboard.UpdateLayout();
                 var source = Named<TextBox>("截图目录"); var chosen = Path.Combine(directory, "incoming"); Directory.CreateDirectory(chosen);
                 await SetInput("screenshot", chosen);

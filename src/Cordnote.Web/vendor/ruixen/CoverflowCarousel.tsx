@@ -1,6 +1,7 @@
 // Adapted from Ruixen UI's Coverflow Carousel (MIT), https://ruixen.com/docs/components/coverflow-carousel.
-// Keep the fractional position, perspective projection and release-to-snap interaction.
-// Cordnote supplies the covers, stable library IDs, caption and file commands.
+// Keep the fractional position and release-to-snap interaction. Cordnote hangs
+// the visible covers along a shared line.
+// Cordnote supplies the covers, stable library IDs and file commands.
 import React, { useLayoutEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "../coss/button";
@@ -12,9 +13,10 @@ type Props<T extends { id: string }> = {
   previous: string;
   next: string;
   reduceMotion: boolean;
+  selectedId?: string;
+  onSelect: (id: string) => void;
   empty: React.ReactNode;
   renderCover: (slide: T) => React.ReactNode;
-  renderCaption: (slide: T | undefined, index: number) => React.ReactNode;
   onOpen: (slide: T) => void;
   onShortcut: (event: React.KeyboardEvent, slide: T) => void;
 };
@@ -23,14 +25,13 @@ const wrap = (value: number, count: number) => ((value % count) + count) % count
 type Drag = { pointer: number; x: number; start: number; pitch: number; last: number; time: number; velocity: number; offset: number; hitId?: string; moved: boolean };
 
 export function CoverflowCarousel<T extends { id: string }>({
-  slides, id, label, previous, next, reduceMotion, empty, renderCover, renderCaption, onOpen, onShortcut,
+  slides, id, label, previous, next, reduceMotion, selectedId, onSelect, empty, renderCover, onOpen, onShortcut,
 }: Props<T>) {
   const count = slides.length;
   const loop = count > 2;
   const [position, setPosition] = useState(0);
   const current = useRef(0);
   const target = useRef(0);
-  const selected = useRef<string | undefined>(undefined);
   const frame = useRef(0);
   const drag = useRef<Drag | null>(null);
   const stage = useRef<HTMLDivElement>(null);
@@ -43,19 +44,23 @@ export function CoverflowCarousel<T extends { id: string }>({
   function bound(value: number) {
     return loop ? value : Math.max(0, Math.min(count - 1, value));
   }
-  function settle(value: number) {
+  function settle(value: number, notify = true) {
     if (!count) return;
     cancelAnimationFrame(frame.current);
     const to = bound(Math.round(value));
     target.current = to;
     const normalized = wrap(to, count);
-    selected.current = slides[normalized].id;
+    if (notify) onSelect(slides[normalized].id);
     if (reduceMotion || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
       target.current = normalized;
       draw(normalized);
       return;
     }
-    const from = current.current;
+    // A distant jump previews the destination without mounting every intervening cover.
+    const travel = current.current - to;
+    const from = to + Math.max(-2.5, Math.min(2.5, travel));
+    if (from === to) { target.current = normalized; draw(normalized); return; }
+    draw(from);
     const start = performance.now();
     function tick(now: number) {
       const t = Math.min(1, (now - start) / 270);
@@ -67,14 +72,23 @@ export function CoverflowCarousel<T extends { id: string }>({
   }
 
   useLayoutEffect(() => {
-    const found = slides.findIndex(slide => slide.id === selected.current);
-    const index = found >= 0 ? found : Math.max(0, Math.min(Math.round(current.current), count - 1));
-    selected.current = slides[index]?.id;
+    const index = Math.max(0, slides.findIndex(slide => slide.id === selectedId));
     target.current = index;
     drag.current = null;
+    lastTap.current = undefined;
     draw(index);
     return () => cancelAnimationFrame(frame.current);
   }, [slides]);
+
+  useLayoutEffect(() => {
+    if (!count || slides[wrap(target.current, count)].id === selectedId) return;
+    const index = slides.findIndex(slide => slide.id === selectedId);
+    if (index < 0) return;
+    drag.current = null;
+    lastTap.current = undefined;
+    // With wrapping enabled, approach the selected entry from its nearest copy.
+    settle(loop ? index + count * Math.round((current.current - index) / count) : index, false);
+  }, [selectedId, slides]);
 
   const index = count ? wrap(Math.round(position), count) : 0;
   const active = slides[index];
@@ -86,7 +100,7 @@ export function CoverflowCarousel<T extends { id: string }>({
     cancelAnimationFrame(frame.current);
     const hit = (event.target as Element).closest<HTMLElement>("[data-cover]");
     const scale = surface.getBoundingClientRect().width / surface.offsetWidth;
-    drag.current = { pointer: event.pointerId, x: event.clientX, start: current.current, pitch: cover.offsetWidth * scale * .84,
+    drag.current = { pointer: event.pointerId, x: event.clientX, start: current.current, pitch: cover.offsetWidth * scale * 1.08,
       last: event.clientX, time: event.timeStamp, velocity: 0, offset: Number(hit?.dataset.offset ?? 0), hitId: hit?.dataset.cover, moved: false };
     surface.focus({ preventScroll: true });
     surface.setPointerCapture(event.pointerId);
@@ -112,7 +126,7 @@ export function CoverflowCarousel<T extends { id: string }>({
     settle(d.moved || cancelled ? current.current - fling : d.start + d.offset);
   }
 
-  // Mount each nearby entry once. A long history costs the same per frame as a short shelf.
+  // Mount each nearby entry once so a long shelf costs the same per frame.
   const covers = [];
   const center = Math.round(position);
   for (let slot = center - 4; slot <= center + 4 && count > 0; slot++) {
@@ -120,13 +134,13 @@ export function CoverflowCarousel<T extends { id: string }>({
     if (loop ? offset <= -count / 2 || offset > count / 2 : slot < 0 || slot >= count) continue;
     const slide = slides[wrap(slot, count)];
     const distance = Math.abs(offset);
-    const ramp = Math.pow(distance, .56);
-    const tilt = -Math.sign(offset) * Math.min(44 * ramp, 82);
+    const tilt = Math.max(-4, Math.min(4, offset * 2.6));
+    const lift = 5 * Math.max(0, 1 - distance);
     const seam = loop ? Math.min(1, (count / 2 - distance) * 3) : 1;
     covers.push(<div className="cover" data-cover={slide.id} data-offset={offset} data-active={slide.id === active?.id}
       key={slide.id} aria-hidden={slide.id !== active?.id} style={{
-        transform: `translate3d(calc(-50% + var(--cover-width) * ${offset * .84}), -50%, calc(var(--cover-width) * ${-.6 * ramp})) rotateY(${tilt}deg)`,
-        opacity: Math.max(0, (1 - .10 * distance) * seam), zIndex: 10 - Math.round(distance),
+        transform: `translate3d(calc(-50% + var(--cover-width) * ${offset * 1.08}), ${-lift}px, 0) rotate(${tilt}deg)`,
+        opacity: seam, zIndex: 10 - Math.round(distance),
       }}>{renderCover(slide)}</div>);
   }
 
@@ -140,10 +154,11 @@ export function CoverflowCarousel<T extends { id: string }>({
           if (tapped) onOpen(tapped);
         }}
         onKeyDown={event => {
+          const selection = count ? slides[wrap(target.current, count)] : undefined;
           if (count && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
             event.preventDefault(); settle(target.current + (event.key === "ArrowLeft" ? -1 : 1));
-          } else if (active && event.key === "Enter") { event.preventDefault(); onOpen(active); }
-          else if (active) onShortcut(event, active);
+          } else if (selection && event.key === "Enter") { event.preventDefault(); onOpen(selection); }
+          else if (selection) onShortcut(event, selection);
         }}>
         {count ? covers : empty}
       </div>
@@ -152,6 +167,5 @@ export function CoverflowCarousel<T extends { id: string }>({
         <Button variant="outline" size="icon-sm" title={next} aria-label={next} disabled={!loop && index === count - 1} onClick={() => settle(target.current + 1)}><ChevronRight /></Button>
       </div>}
     </div>
-    {renderCaption(active, index)}
   </>;
 }

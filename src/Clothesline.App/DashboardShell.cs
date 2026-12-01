@@ -78,14 +78,16 @@ internal sealed partial class Dashboard : Window
         this.library = library; Resources = DashboardTheme.Create();
         if (!SystemParameters.HighContrast)
         {
-            Resources["CanvasBrush"] = Resources["SurfaceBrush"] = Brushes.White;
-            Resources["TextBrush"] = Resources["AccentBrush"] = new SolidColorBrush(Color.FromRgb(38, 39, 42));
-            Resources["MutedBrush"] = Resources["Ink2Brush"] = new SolidColorBrush(Color.FromRgb(96, 98, 104));
-            Resources["LineBrush"] = new SolidColorBrush(Color.FromRgb(227, 228, 230));
-            Resources["LineStrongBrush"] = new SolidColorBrush(Color.FromRgb(206, 207, 211));
-            Resources["HoverBrush"] = Resources["AccentSoftBrush"] = Resources["SelectedBrush"] = new SolidColorBrush(Color.FromRgb(239, 240, 242));
+            Resources["CanvasBrush"] = DemoAssets.Brush("#EADCC7");
+            Resources["SurfaceBrush"] = DemoAssets.Brush("#FBF5E9");
+            Resources["TextBrush"] = DemoAssets.Brush("#39291F");
+            Resources["AccentBrush"] = DemoAssets.Brush("#A34126");
+            Resources["MutedBrush"] = Resources["Ink2Brush"] = DemoAssets.Brush("#6D5140");
+            Resources["LineBrush"] = DemoAssets.Brush("#D4BFA7");
+            Resources["LineStrongBrush"] = DemoAssets.Brush("#CBB39B");
+            Resources["HoverBrush"] = Resources["AccentSoftBrush"] = Resources["SelectedBrush"] = DemoAssets.Brush("#F3DEC8");
         }
-        Resources["ButtonCorners"] = new CornerRadius(6);
+        Resources["ButtonCorners"] = new CornerRadius(7);
         var primary = new Style(typeof(Button), (Style)Resources["PrimaryButton"]);
         var hover = new Trigger { Property = IsMouseOverProperty, Value = true };
         hover.Setters.Add(new Setter(Control.ForegroundProperty, Resources["TextBrush"]));
@@ -141,11 +143,22 @@ internal sealed partial class Dashboard : Window
         var actionBar = new Border { Background = Brushes.Transparent, BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(4, 4, 0, 2), Margin = new Thickness(0, 4, 0, 0), Child = actions };
         DockPanel.SetDock(actionBar, Dock.Bottom); panel.Children.Add(actionBar);
         var preview = Button(T("预览"), () => Selected(Preview)); var restore = Button(T("重新挂上"), () => Selected(e => library?.Restore(e.Id)), "PrimaryButton");
-        var edit = Button(T("编辑图片…"), () => Selected(e => library?.OpenWorkspace(e.Id, true)));
+        var copy = Button(T("复制"), () => Selected(e => _ = CopyEntry(e)));
         var more = More((T("导出…"), () => Selected(e => library?.Export(e.Path))), (T("定位"), () => Selected(e => ShellTransfer.Reveal(e.Path))), (T("移除记录"), () => Selected(e => library?.Forget(e.Id))), (T("回收文件"), () => Selected(e => library?.Recycle(e.Id))));
-        AddListActions(actions, restore, preview, edit, more);
+        AddListActions(actions, restore, copy, preview, more);
         var changingSelection = false;
-        void Selection(ListBox source, ListBox other) { if (!changingSelection && source.SelectedItem is not null) { changingSelection = true; other.SelectedItem = null; changingSelection = false; } var entry = SelectedHistoryRow?.Entry; preview.IsEnabled = restore.IsEnabled = more.IsEnabled = entry is not null; edit.IsEnabled = entry is not null && Clothesline.Core.MediaFiles.IsImage(entry.Path); edit.Visibility = entry is not null && Clothesline.Core.MediaFiles.IsText(entry.Path) ? Visibility.Collapsed : Visibility.Visible; }
+        void Selection(ListBox source, ListBox other)
+        {
+            if (!changingSelection && source.SelectedItem is not null)
+            {
+                changingSelection = true;
+                other.SelectedItem = null;
+                changingSelection = false;
+            }
+            var entry = SelectedHistoryRow?.Entry;
+            preview.IsEnabled = restore.IsEnabled = more.IsEnabled = entry is not null;
+            copy.IsEnabled = entry is { Missing: false };
+        }
         history.SelectionChanged += (_, _) => Selection(history, historyText); historyText.SelectionChanged += (_, _) => Selection(historyText, history); Selection(history, historyText);
         void AttachHistoryInput(ListBox list) { list.MouseDoubleClick += (_, _) => Selected(Preview); list.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Selected(Preview); e.Handled = true; } }; }
         AttachHistoryInput(history); AttachHistoryInput(historyText);
@@ -157,14 +170,11 @@ internal sealed partial class Dashboard : Window
         var actionBar = new Border { Background = Brushes.Transparent, BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(4, 4, 0, 2), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = actions };
         void SelectedShelf(Action<LibraryEntry> action) { if (SelectedShelfEntry is { } entry) action(entry); }
         var preview = Button(T("预览"), () => SelectedShelf(Preview)); var copy = Button(T("复制"), () => _ = CopySelectedShelf(), "PrimaryButton");
-        var edit = Button(T("编辑图片…"), () => SelectedShelf(e => library?.OpenWorkspace(e.Id, true)));
         var more = More((T("导出…"), () => SelectedShelf(e => library?.Export(e.Path))), (T("定位"), () => SelectedShelf(e => ShellTransfer.Reveal(e.Path))), (T("取下（保留文件）"), () => SelectedShelf(e => library?.Archive(e.Id))), (T("全部取下"), () => library?.ArchiveBatch()));
-        AddListActions(actions, copy, preview, edit, more);
+        AddListActions(actions, copy, preview, more);
         void Selection()
         {
             var entry = SelectedShelfEntry; copy.IsEnabled = preview.IsEnabled = more.IsEnabled = entry is not null;
-            edit.IsEnabled = entry is not null && Clothesline.Core.MediaFiles.IsImage(entry.Path);
-            edit.Visibility = entry is not null && Clothesline.Core.MediaFiles.IsText(entry.Path) ? Visibility.Collapsed : Visibility.Visible;
         }
         shelfList.SelectionChanged += (_, _) => Selection(); Selection();
         var shortcutHelp = T("方向键选择，Enter 预览，Ctrl+C 复制，Delete 取下到历史。文件保留。");

@@ -43,11 +43,19 @@ internal sealed partial class Dashboard
         commands.Children.Add(new Border { Background = Brush("LineBrush"), Width = 1, Height = 16, Margin = new Thickness(8, 0, 4, 0) });
         commands.Children.Add(HeaderAction(T("收起控制面板"), "\uE921", null, Hide, "QuietButton"));
         commands.Children.Add(HeaderAction(T("退出"), "\uE8BB", null, quit, "QuietButton"));
-        var titleBar = new Border { Child = commands, Padding = new Thickness(12, 5, 10, 5), Background = Brush("SurfaceBrush"), BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        var header = new DockPanel();
+        DockPanel.SetDock(commands, Dock.Right);
+        header.Children.Add(commands);
+        header.Children.Add(new TextBlock
+        {
+            Text = "Cordnote", FontSize = 15, FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("TextBrush")
+        });
+        var titleBar = new Border { Child = header, Padding = new Thickness(16, 6, 12, 6), Background = Brush("CanvasBrush"), BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(0, 0, 0, 1) };
         titleBar.MouseLeftButtonDown += (_, _) => { try { DragMove(); } catch (InvalidOperationException) { } };
         desk.Children.Add(titleBar);
 
-        var body = new Grid { Margin = new Thickness(10, 8, 10, 8) };
+        var body = new Grid { Margin = new Thickness(10, 6, 10, 6) };
         body.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1.35, GridUnitType.Star), MaxHeight = 430 });
         body.RowDefinitions.Add(new RowDefinition());
         body.ColumnDefinitions.Add(new ColumnDefinition());

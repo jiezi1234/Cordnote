@@ -1,12 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Check, ChevronDown, FolderOpen, Keyboard, RefreshCw } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, Inbox, Keyboard, RefreshCw, SlidersHorizontal } from "lucide-react";
 import { Card } from "../vendor/coss/card";
 import { Button } from "../vendor/coss/button";
 import { Input } from "../vendor/coss/input";
 import { Switch } from "../vendor/coss/switch";
 import { selectTriggerVariants } from "../vendor/coss/select";
-import { MediaLibraries, type MediaSnapshot } from "./media";
+import { MediaLibraries, type MediaSnapshot, type Scope } from "./media";
 
 type Value = string | boolean | number | null;
 type Values = Record<string, Value>;
@@ -17,6 +17,7 @@ type Message = Configuration | { type: "focus"; id: string } | { type: "draft"; 
   | { type: "info"; values: Values } | ({ type: "library" } & MediaSnapshot)
   | { type: "shortcut-recording"; id: string; prompt: string; hint: string } | { type: "shortcut-recording"; id: null };
 const host = window.chrome?.webview;
+const groupIcons = { sources: FolderOpen, collection: Inbox, shortcuts: Keyboard, appearance: SlidersHorizontal };
 const labels: Record<string, [string, string]> = {
   sources: ["来源目录", "Folders"], collection: ["收集", "Collection"], shortcuts: ["快捷键与启动", "Shortcuts & startup"], appearance: ["外观", "Appearance"],
   screenshot: ["截图", "Screenshots"], video: ["录像", "Recordings"], extra0: ["额外目录 1", "Folder 1"], extra1: ["额外目录 2", "Folder 2"], extra2: ["额外目录 3", "Folder 3"],
@@ -32,6 +33,7 @@ function Settings() {
   const [config, setConfig] = useState<Configuration>();
   const [values, setValues] = useState<Values>({});
   const [media, setMedia] = useState<MediaSnapshot>({ shelf: [], history: [] });
+  const [mediaScope, setMediaScope] = useState<Scope>("shelf");
   const [recording, setRecording] = useState<{ id: string; prompt: string; hint: string } | null>(null);
   const version = useRef(0);
   const panel = useRef<HTMLElement>(null);
@@ -41,6 +43,8 @@ function Settings() {
       switch (message.type) {
         case "init": document.documentElement.lang = message.lang; setConfig(message); break;
         case "focus": {
+          if (message.id === "history-search") setMediaScope("history");
+          if (message.id === "shelf-stage") setMediaScope("shelf");
           const field = document.getElementById(message.id);
           const control = field?.closest(".field")?.querySelector<HTMLElement>('[role="switch"]') ?? field;
           control?.focus({ preventScroll: true });
@@ -152,13 +156,14 @@ function Settings() {
       <label htmlFor={f.id} title={help}>{label(f)}</label>{control}
     </div>;
   }
-  return <main ref={panel}>
+  return <main ref={panel} data-reduce-motion={typeof values.motion === "boolean" ? values.motion : undefined}>
     <span className="sr-only" role="status">{recording?.prompt} {recording?.hint}</span>
-    <MediaLibraries media={media} lang={config.lang} reduceMotion={values.motion === true}
+    <MediaLibraries media={media} scope={mediaScope} onScopeChange={setMediaScope} lang={config.lang} reduceMotion={values.motion === true}
       send={(scope, id, action) => host?.postMessage({ type: "media", scope, id, action })} />
     <div className="settings-sheet">{config.groups.map(group => {
+      const Icon = groupIcons[group.id as keyof typeof groupIcons];
       return <Card key={group.id} className="settings-group" render={<section id={group.id} aria-labelledby={group.id + "-title"} />}>
-        <h2 id={group.id + "-title"}>{label(group)}</h2>
+        <h2 id={group.id + "-title"}>{Icon && <Icon aria-hidden="true" />}{label(group)}</h2>
         <div className="fields">{group.fields.map(field)}</div>
       </Card>;
     })}</div>

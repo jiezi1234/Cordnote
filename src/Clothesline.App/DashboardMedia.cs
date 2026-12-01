@@ -36,7 +36,7 @@ internal sealed partial class Dashboard
         {
             var kind = MediaFiles.IsText(entry.Path) ? "text" : MediaFiles.IsVideo(entry.Path) ? "video" : "image";
             return new {
-                id = entry.Id, title = entry.Title, path = entry.Path, kind, missing = entry.Missing,
+                id = entry.Id, title = entry.Title, path = entry.Path, kind, missing = entry.Missing, archivedAt = entry.ArchivedAt,
                 textVersion = kind == "text" ? entry.Hash : null,
                 detail = entry.State == EntryState.History ? new HistoryRow(entry).Label.Trim() : "",
                 src = kind == "text" || entry.Missing ? null : ThumbnailOrigin + Uri.EscapeDataString(entry.Id) + "?v=" + Uri.EscapeDataString(entry.Hash)
@@ -110,10 +110,9 @@ internal sealed partial class Dashboard
         switch (msg.GetProperty("action").GetString())
         {
             case "preview": Preview(entry); break;
-            case "edit" when MediaFiles.IsImage(entry.Path): library.OpenWorkspace(id, true); break;
             case "export": library.Export(entry.Path); break;
             case "reveal": ShellTransfer.Reveal(entry.Path); break;
-            case "copy" when expected == EntryState.Shelf: _ = CopyEntry(entry); break;
+            case "copy" when !entry.Missing: _ = CopyEntry(entry); break;
             case "archive" when expected == EntryState.Shelf: library.Archive(id); break;
             case "archiveAll" when expected == EntryState.Shelf: library.ArchiveBatch(); break;
             case "restore" when expected == EntryState.History: library.Restore(id); break;
