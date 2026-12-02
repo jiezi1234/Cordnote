@@ -18,8 +18,10 @@ public sealed record LibrarySettings
     public bool ShowNew { get; init; } = true;
     public bool SuppressFullscreen { get; init; } = true;
     public bool ReduceMotion { get; init; }
-    // Retained for reading older settings. The application now always follows the current screen.
+    // Retained for reading older settings. New manual limits use ShelfCapacityLimit.
     public int Capacity { get; init; }
+    public const int MinimumShelfCapacity = 2, MaximumShelfCapacity = 100;
+    public int ShelfCapacityLimit { get; init; }
     public int RetentionDays { get; init; }
     public long MaxManagedBytes { get; init; } = 512L * 1024 * 1024;
     public const string DefaultShowShortcut = "Ctrl+Down", DefaultHideShortcut = "Ctrl+Up";
@@ -145,7 +147,9 @@ public sealed partial class LibraryStore : IDisposable
     }
     public static void ValidateSettings(LibrarySettings settings)
     {
+        var limit = settings.ShelfCapacityLimit;
         if (settings.ExtraFolders.Length > 3 || settings.Capacity is not (0 or 25 or 50 or 100) || settings.RetentionDays is not (0 or 7 or 30) || settings.MaxManagedBytes < 1024 * 1024
+            || (limit != 0 && (limit is < LibrarySettings.MinimumShelfCapacity or > LibrarySettings.MaximumShelfCapacity || limit % 2 != 0))
             || settings.CardSizePercent is not (80 or 100 or 120) || !Clothesline.Core.RevealGate.ProtectionSecondsOptions.Contains(settings.RevealProtectionSeconds)
             || !Clothesline.Core.UiText.IsSupported(settings.Language))
             throw new ArgumentException(T("设置值超出支持范围。"));

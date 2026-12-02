@@ -85,6 +85,10 @@ internal sealed partial class ShelfController : IDisposable
     }
     public void Start(bool samples = true) { sampleMode = samples; Prepare(Native.MonitorAt(Native.Cursor)); if (samples) ResetSamples(); timer.Start(); }
     public void RefreshLanguage() => rope.RefreshLanguage();
+    internal int DisplayCapacityForSize(int percent) => activeMonitor is { } monitor
+        ? ShelfZones.DisplayCapacity(monitor.WorkArea, scale, percent / 100.0)
+        : DisplayCapacity;
+
     public void SetCardSize(int percent)
     {
         cardScale = percent / 100.0; Prepare(activeMonitor ?? Native.MonitorAt(Native.Cursor));

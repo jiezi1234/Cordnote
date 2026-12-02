@@ -55,11 +55,12 @@ internal sealed partial class Dashboard : Window
     private readonly CheckBox sound = new() { Content = T("自动收集新项目时播放提示音（默认关闭）") };
     private readonly CheckBox shortcutEnabled = new() { Content = T("启用全局快捷键") };
     private readonly CheckBox login = new() { Content = T("登录 Windows 时启动到托盘（默认关闭）") };
+    private static readonly int[] cardSizePercents = [80, 100, 120];
     private readonly ComboBox cardSize = new() { ItemsSource = new[] { T("小 · 80%"), T("标准 · 100%"), T("大 · 120%") } };
     private static readonly int[] protectionDurations = RevealGate.ProtectionSecondsOptions.ToArray();
     private readonly ComboBox protection = new() { ItemsSource = protectionDurations.Select(seconds => seconds == RevealGate.DefaultProtectionSeconds ? T("{0} 秒（默认）", seconds) : T("{0} 秒", seconds)).ToArray() };
     private readonly ComboBox language = new() { ItemsSource = Clothesline.Core.UiText.Languages, DisplayMemberPath = "Name", SelectedValuePath = "Code" };
-    private readonly TextBlock capacity = new() { Text = T("自动：当前屏幕一排"), TextWrapping = TextWrapping.Wrap, FontSize = 14 };
+    private readonly ComboBox capacity = new() { DisplayMemberPath = nameof(CapacityOption.Label), SelectedValuePath = nameof(CapacityOption.Value) };
     private readonly ComboBox retention = new() { ItemsSource = new[] { T("永久保留（不自动清理）"), T("取下 7 天后清理"), T("取下 30 天后清理") } };
     private readonly ComboBox storage = new() { ItemsSource = new[] { "512 MiB", "1 GiB", "2 GiB" } };
     private readonly TextBlock interactionHint = new();

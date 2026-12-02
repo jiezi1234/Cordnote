@@ -36,6 +36,7 @@ export function CoverflowCarousel<T extends { id: string }>({
   const drag = useRef<Drag | null>(null);
   const stage = useRef<HTMLDivElement>(null);
   const lastTap = useRef<string | undefined>(undefined);
+  const lastWheel = useRef({ direction: 0, time: -Infinity });
 
   function draw(value: number) {
     current.current = value;
@@ -76,6 +77,7 @@ export function CoverflowCarousel<T extends { id: string }>({
     target.current = index;
     drag.current = null;
     lastTap.current = undefined;
+    lastWheel.current = { direction: 0, time: -Infinity };
     draw(index);
     return () => cancelAnimationFrame(frame.current);
   }, [slides]);
@@ -92,6 +94,20 @@ export function CoverflowCarousel<T extends { id: string }>({
 
   const index = count ? wrap(Math.round(position), count) : 0;
   const active = slides[index];
+  function wheel(event: React.WheelEvent<HTMLDivElement>) {
+    if (count < 2 || drag.current || event.ctrlKey || event.shiftKey || !event.deltaY || Math.abs(event.deltaX) > Math.abs(event.deltaY)) return;
+
+    const direction = Math.sign(event.deltaY);
+    const next = target.current + direction;
+    if (bound(next) === target.current) return;
+
+    // A smooth wheel gesture can emit pixel deltas on consecutive frames.
+    const last = lastWheel.current;
+    if (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL && direction === last.direction && event.timeStamp - last.time < 90) return;
+    lastWheel.current = { direction, time: event.timeStamp };
+    settle(next);
+  }
+
   function begin(event: React.PointerEvent<HTMLDivElement>) {
     if (!count || event.button !== 0 || drag.current) return;
     const surface = event.currentTarget;
@@ -145,7 +161,7 @@ export function CoverflowCarousel<T extends { id: string }>({
   }
 
   return <>
-    <div className="rack">
+    <div className="rack" onWheel={wheel}>
       <div id={id} ref={stage} className="stage" tabIndex={0} role="group" aria-label={label}
         onPointerDown={begin} onPointerMove={move} onPointerUp={event => release(event)}
         onPointerCancel={event => release(event, true)} onLostPointerCapture={event => release(event, true)}

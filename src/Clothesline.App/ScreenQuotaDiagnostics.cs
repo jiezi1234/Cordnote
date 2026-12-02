@@ -63,6 +63,21 @@ internal static class ScreenQuotaDiagnostics
                 var count = runtime.Store.Entries(EntryState.Shelf).Count;
                 runtime.ApplySettings(runtime.Settings with { CardSizePercent = 80 }, false);
                 Check("more-screen-space-does-not-restore-history-implicitly", runtime.Store.Entries(EntryState.Shelf).Count == count);
+                runtime.ApplySettings(runtime.Settings with { ShelfCapacityLimit = LibrarySettings.MaximumShelfCapacity }, false);
+                Check("manual-capacity-never-exceeds-the-current-screen", runtime.Capacity == shelf.DisplayCapacity
+                    && runtime.Store.LoadSettings().ShelfCapacityLimit == LibrarySettings.MaximumShelfCapacity);
+                runtime.ApplySettings(runtime.Settings with { ShelfCapacityLimit = LibrarySettings.MinimumShelfCapacity }, false);
+                Check("saving-a-manual-limit-archives-overflow-and-keeps-files",
+                    runtime.Store.LoadSettings().ShelfCapacityLimit == 2 && runtime.TypeCapacity == 1
+                    && runtime.Store.Entries(EntryState.Shelf).Count == 2
+                    && runtime.Store.Entries().Count == 60 && runtime.Store.Entries().All(entry => File.Exists(entry.Path)));
+                foreach (var invalid in new[] { 1, 3, LibrarySettings.MaximumShelfCapacity + 2 })
+                {
+                    var rejected = false;
+                    try { runtime.ApplySettings(runtime.Settings with { ShelfCapacityLimit = invalid }, false); }
+                    catch (ArgumentException) { rejected = true; }
+                    Check($"rejects-unsupported-capacity-{invalid}", rejected && runtime.Settings.ShelfCapacityLimit == 2);
+                }
                 foreach (var locale in UiText.Languages)
                 {
                     UiText.Language = locale.Code;
@@ -72,13 +87,14 @@ internal static class ScreenQuotaDiagnostics
                         dashboard.Navigate(DashboardPage.Sources);
                         var content = (FrameworkElement)dashboard.Content; content.Measure(new Size(1060, 740)); content.Arrange(new Rect(0, 0, 1060, 740)); content.UpdateLayout();
                         var controls = UiAccessibility.Descendants(content).OfType<FrameworkElement>().ToArray();
-                        var label = controls.OfType<TextBlock>().Single(t => AutomationProperties.GetName(t) == UiText.T("晾衣绳容量"));
-                        Check("capacity-is-live-readonly-and-localized-in-" + locale.Code,
-                            label.Text == UiText.T("当前屏幕最多 {0} 项：图片与录像最多 {1} 项，文字最多 {1} 项。", runtime.Capacity, runtime.TypeCapacity)
-                            && label.ActualWidth > 0 && !controls.OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == UiText.T("晾衣绳容量")));
+                        var choice = controls.OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == UiText.T("晾衣绳容量"));
+                        var maximum = runtime.ShelfCapacityMaximum(runtime.Settings.CardSizePercent);
+                        Check("capacity-offers-automatic-and-bounded-manual-choices-in-" + locale.Code,
+                            choice.SelectedValue is 2 && choice.Items.Count == 1 + maximum / 2
+                            && AutomationProperties.GetHelpText(choice) == UiText.T("当前屏幕可选 {0}–{1} 项。", 2, maximum) && choice.ActualWidth > 0);
                         if (locale.Code == "zh-CN")
                         {
-                            label.BringIntoView(); content.UpdateLayout();
+                            choice.BringIntoView(); content.UpdateLayout();
                             var bitmap = new RenderTargetBitmap(1060, 740, 96, 96, PixelFormats.Pbgra32); bitmap.Render(content);
                             DemoAssets.Save(bitmap, Path.Combine(directory, "screen-capacity-settings.png"));
                         }

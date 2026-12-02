@@ -11,10 +11,11 @@ import { MediaLibraries, type MediaSnapshot, type Scope } from "./media";
 type Value = string | boolean | number | null;
 type Values = Record<string, Value>;
 type Field = { id: string; label: string; help: string; kind: string; choices?: string[] };
+type CapacityOption = { value: number; label: string };
 type Group = { id: string; title: string; fields: Field[] };
 type Configuration = { type: "init"; lang: string; browse: string; groups: Group[] };
 type Message = Configuration | { type: "focus"; id: string } | { type: "draft"; version: number; values: Values }
-  | { type: "info"; values: Values } | ({ type: "library" } & MediaSnapshot)
+  | { type: "info"; values: Values; capacityOptions?: CapacityOption[] } | ({ type: "library" } & MediaSnapshot)
   | { type: "shortcut-recording"; id: string; prompt: string; hint: string } | { type: "shortcut-recording"; id: null };
 const host = window.chrome?.webview;
 const groupIcons = { sources: FolderOpen, collection: Inbox, shortcuts: Keyboard, appearance: SlidersHorizontal };
@@ -22,7 +23,7 @@ const labels: Record<string, [string, string]> = {
   sources: ["来源目录", "Folders"], collection: ["收集", "Collection"], shortcuts: ["快捷键与启动", "Shortcuts & startup"], appearance: ["外观", "Appearance"],
   screenshot: ["截图", "Screenshots"], video: ["录像", "Recordings"], extra0: ["额外目录 1", "Folder 1"], extra1: ["额外目录 2", "Folder 2"], extra2: ["额外目录 3", "Folder 3"],
   clipboard: ["收集剪贴板", "Collect clipboard"], popup: ["新项目时展开", "Open on capture"], full: ["全屏时收起", "Hide in full screen"],
-  retention: ["保留历史", "Keep history"], storage: ["存储上限", "Storage limit"], capacity: ["晾衣绳容量", "Shelf capacity"],
+  retention: ["保留历史", "Keep history"], storage: ["存储上限", "Storage limit"], capacity: ["晾衣绳容量", "Capacity"],
   shortcutEnabled: ["全局快捷键", "Global shortcuts"], showShortcut: ["展开", "Show"], hideShortcut: ["收起", "Hide"],
   shortcutStatus: ["注册状态", "Registration"], login: ["登录时启动", "Start at sign-in"],
   cardSize: ["卡片大小", "Card size"], protection: ["展开保护", "Stay open"], motion: ["减少动画", "Reduce motion"],
@@ -32,6 +33,7 @@ const labels: Record<string, [string, string]> = {
 function Settings() {
   const [config, setConfig] = useState<Configuration>();
   const [values, setValues] = useState<Values>({});
+  const [capacityOptions, setCapacityOptions] = useState<CapacityOption[]>([]);
   const [media, setMedia] = useState<MediaSnapshot>({ shelf: [], history: [] });
   const [mediaScope, setMediaScope] = useState<Scope>("shelf");
   const [recording, setRecording] = useState<{ id: string; prompt: string; hint: string } | null>(null);
@@ -53,7 +55,10 @@ function Settings() {
         case "library": setMedia({ shelf: message.shelf, history: message.history }); break;
         case "shortcut-recording": setRecording(message.id === null ? null : message); break;
         case "draft": version.current = message.version; setValues(current => ({ ...current, ...message.values })); break;
-        case "info": setValues(current => ({ ...current, ...message.values })); break;
+        case "info":
+          setValues(current => ({ ...current, ...message.values }));
+          if (message.capacityOptions) setCapacityOptions(message.capacityOptions);
+          break;
       }
     }
     host?.addEventListener("message", receive);
@@ -103,7 +108,7 @@ function Settings() {
   function field(f: Field) {
     if (f.id === "retry") return null;
     const value = values[f.id];
-    const help = f.help || f.label;
+    const help = f.id === "capacity" && values.capacityHelp ? values.capacityHelp + "\n" + f.help : f.help || f.label;
     const common = { id: f.id, title: help, "aria-description": help };
     let control: React.ReactNode;
     if (f.kind === "switch") control = <Switch {...common} checked={value === true} onCheckedChange={v => edit(f.id, v)} />;
@@ -133,10 +138,10 @@ function Settings() {
     else if (f.kind === "choice") control = <div className="choice">
       <select {...common} className={selectTriggerVariants()} value={String(value ?? -1)} onChange={event => edit(f.id, Number(event.target.value))}>
         {(value == null || value === -1) && <option value="-1" />}
-        {f.choices?.map((name, index) => <option value={index} key={index}>{choiceText(f.id, name, index)}</option>)}
+        {f.id === "capacity"
+          ? capacityOptions.map(option => <option key={option.value} value={option.value}>{option.label}</option>)
+          : f.choices?.map((name, index) => <option value={index} key={index}>{choiceText(f.id, name, index)}</option>)}
       </select><ChevronDown aria-hidden="true" /></div>;
-    else if (f.id === "capacity") control = <output id={f.id} title={[value, help].join("\n")} aria-label={String(value ?? "")}>
-      {typeof values.capacityCount === "number" ? t(values.capacityCount + " 项", values.capacityCount + " items") : "—"}</output>;
     else if (f.id === "shortcutStatus") {
       const state = values.shortcutState;
       const summary = state === "off" ? t("已关闭", "Off") : state === "failed" ? t("注册失败", "Conflict") : "—";

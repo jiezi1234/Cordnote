@@ -83,7 +83,12 @@ internal sealed partial class Dashboard
             shortcutState = desktop.ShortcutRegistrationFailed ? "failed" : "registered";
             if (library.Settings.ShowShortcut.Length == 0 && library.Settings.HideShortcut.Length == 0) shortcutState = "off";
         }
-        PostSettings(new { type = "info", values = new { capacity = capacity.Text, capacityCount = library?.Capacity, shortcutStatus = interactionHint.Text, shortcutState } });
+        PostSettings(new
+        {
+            type = "info",
+            values = new { capacity = DraftCapacityLimit, capacityHelp = capacity.ToolTip as string, shortcutStatus = interactionHint.Text, shortcutState },
+            capacityOptions = capacityOptions.Select(option => new { value = option.Value, label = option.Label })
+        });
     }
 
     private void OnSettingsMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
@@ -132,6 +137,10 @@ internal sealed partial class Dashboard
                     {
                         case TextBox box: box.Text = value.GetString() ?? ""; break;
                         case CheckBox check: check.IsChecked = value.GetBoolean(); break;
+                        case ComboBox choice when choice == capacity:
+                            if (value.TryGetInt32(out var limit) && capacityOptions.Any(option => option.Value == limit)) capacity.SelectedValue = limit;
+                            else SendSettingInfo();
+                            break;
                         case ComboBox choice when value.TryGetInt32(out var index) && index >= 0 && index < choice.Items.Count:
                             choice.SelectedIndex = index; break;
                     }

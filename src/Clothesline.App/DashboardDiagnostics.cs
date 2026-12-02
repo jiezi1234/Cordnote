@@ -60,7 +60,7 @@ internal static class DashboardDiagnostics
                     await Web($"var el = document.getElementById('{id}'); el.value = '{index}'; el.dispatchEvent(new Event('change', {{ bubbles: true }}))");
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
-                Check("coss-settings-share-one-page", await Web("document.querySelectorAll('.settings-sheet section[data-slot=card]').length === 4 && document.querySelectorAll('[role=switch]').length === 7 && document.querySelectorAll('select').length === 5 && document.querySelectorAll('#sources input').length === 5 && !!document.querySelector('#history-search') && document.querySelectorAll('button.shortcut-recorder').length === 2") == "true");
+                Check("coss-settings-share-one-page", await Web("document.querySelectorAll('.settings-sheet section[data-slot=card]').length === 4 && document.querySelectorAll('[role=switch]').length === 7 && document.querySelectorAll('select').length === 6 && document.querySelectorAll('#sources input').length === 5 && !!document.querySelector('#history-search') && document.querySelectorAll('button.shortcut-recorder').length === 2") == "true");
                 await Task.Delay(400); // Allow the composition surface to present its first frame.
                 Capture(dashboard, Path.Combine(directory, "dashboard-empty.png"));
                 var files = DemoAssets.Create(Path.Combine(directory, "fixtures", Guid.NewGuid().ToString("N")));
@@ -242,12 +242,17 @@ internal static class DashboardDiagnostics
                 var protection = Named<ComboBox>("展开保护期");
                 Check("protection-defaults-to-ten-seconds-with-five-choices", protection.SelectedIndex == 1 && protection.Items.Count == 5 && shelf.RevealProtectionSeconds == 10);
                 await SetChoice("protection", 3);
+                var maxCapacity = runtime.ShelfCapacityMaximum(120);
+                Check("capacity-options-follow-draft-card-size", await WaitForWeb($"+document.querySelector('#capacity option:last-child').value === {maxCapacity}"));
+                await SetChoice("capacity", 2);
+                Check("capacity-draft-does-not-apply-until-saved", Named<ComboBox>("晾衣绳容量").SelectedValue is 2 && runtime.Settings.ShelfCapacityLimit == 0);
                 dashboard.ShowSources(); dashboard.UpdateLayout();
                 Check("focus-changes-retain-unsaved-fields", source.Text == chosen && size.SelectedIndex == 2 && protection.SelectedIndex == 3 && dashboard.HasUnsavedChanges);
                 Click("暂停收集"); Check("pausing-collection-keeps-settings-draft", runtime.Settings.Paused && source.Text == chosen && dashboard.HasUnsavedChanges && shelf.RevealProtectionSeconds == 10);
                 Click("保存设置");
                 Check("saving-applies-draft-across-sections", runtime.Store.LoadSettings().ScreenshotFolder == chosen && runtime.Store.LoadSettings().CardSizePercent == 120 && runtime.Settings.Paused && !dashboard.HasUnsavedChanges && !Action("保存设置").IsEnabled);
                 Check("saving-protection-persists-and-applies-to-running-controller", runtime.Settings.RevealProtectionSeconds == 30 && runtime.Store.LoadSettings().RevealProtectionSeconds == 30 && shelf.RevealProtectionSeconds == 30);
+                Check("saving-capacity-applies-live-quota", runtime.Store.LoadSettings().ShelfCapacityLimit == 2 && runtime.Capacity == 2);
                 Click("恢复收集"); dashboard.ShowDesktopSettings(); dashboard.UpdateLayout();
                 async Task<bool> StartRecorder(string id)
                 {

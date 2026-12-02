@@ -39,8 +39,9 @@ internal sealed partial class LibraryRuntime : IDisposable
     private readonly Dictionary<string, int> leases = new(StringComparer.OrdinalIgnoreCase);
     public event Action<string>? Status;
     public event Action? Changed;
-    public int Capacity => shelf.DisplayCapacity;
+    public int Capacity => Settings.ShelfCapacityLimit == 0 ? shelf.DisplayCapacity : Math.Min(shelf.DisplayCapacity, Settings.ShelfCapacityLimit);
     public int TypeCapacity => ShelfZones.TypeCapacity(Capacity);
+    internal int ShelfCapacityMaximum(int cardSizePercent) => 2 * ShelfZones.TypeCapacity(shelf.DisplayCapacityForSize(cardSizePercent));
     public LibraryRuntime(ShelfController shelf, string? root = null)
     {
         this.shelf = shelf; Store = new LibraryStore(root ?? DefaultRoot); var hasSettings = Store.HasSettings; Settings = Store.LoadSettings() with { Capacity = 0 };
@@ -116,6 +117,7 @@ internal sealed partial class LibraryRuntime : IDisposable
     {
         if (fileOperation > 0) throw new InvalidOperationException(T("文件操作进行中，请稍后再保存设置。"));
         if (shelf.Busy && settings.CardSizePercent != Settings.CardSizePercent) throw new InvalidOperationException(T("图片交互进行中，请稍后再更改卡片大小。"));
+        if (shelf.Busy && settings.ShelfCapacityLimit != Settings.ShelfCapacityLimit) throw new InvalidOperationException(T("图片交互进行中，请稍后再更改晾衣绳容量。"));
         var gestures = ShortcutGesture.ParsePair(settings.ShowShortcut, settings.HideShortcut);
         settings = settings with { Capacity = 0, ShowShortcut = gestures.Show.Display, HideShortcut = gestures.Hide.Display };
         LibraryStore.ValidateSettings(settings);

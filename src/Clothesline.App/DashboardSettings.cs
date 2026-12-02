@@ -14,10 +14,12 @@ internal sealed partial class Dashboard
     private sealed record Setting(string Id, string Label, FrameworkElement Control, string Help = "", bool Folder = false)
     {
         public string Kind => Control switch { CheckBox => "switch", ComboBox => "choice", TextBox => Folder ? "folder" : "text", ShortcutSettingButton => "shortcut", System.Windows.Controls.Button => "button", _ => "info" };
-        public object? Value => Control switch { CheckBox c => c.IsChecked == true, ComboBox c => c.SelectedIndex, TextBox t => t.Text, TextBlock t => t.Text, ShortcutSettingButton b => b.Gesture, _ => null };
-        public string[]? Choices => Control is ComboBox combo ? combo.Items.Cast<object>().Select(item => item is UiText.Locale locale ? locale.Name : item.ToString()!).ToArray() : null;
+        public object? Value => Control switch { CheckBox c => c.IsChecked == true, ComboBox c when Id == "capacity" => c.SelectedValue ?? 0, ComboBox c => c.SelectedIndex, TextBox t => t.Text, TextBlock t => t.Text, ShortcutSettingButton b => b.Gesture, _ => null };
+        public string[]? Choices => Control is ComboBox combo && Id != "capacity" ? combo.Items.Cast<object>().Select(item => item is UiText.Locale locale ? locale.Name : item.ToString()!).ToArray() : null;
     }
+    private sealed record CapacityOption(int Value, string Label);
     private sealed record SettingGroup(string Id, string Title, Setting[] Fields);
+    private CapacityOption[] capacityOptions = [];
     private readonly SettingGroup[] settingsGroups;
     private readonly Dictionary<string, Setting> settingsById;
     private readonly Viewbox nativeSettings = new() { StretchDirection = StretchDirection.DownOnly };
@@ -44,7 +46,7 @@ internal sealed partial class Dashboard
                 Toggle("clipboard", clipboard), Toggle("popup", popup), Toggle("full", full),
                 Field("retention", "历史期限", retention, "取下或超出容量会进入历史。到期时外部原文件保留；应用保存的内容仅尝试移入回收站，失败保留记录。"),
                 Field("storage", "自管内容上限", storage),
-                Field("capacity", "晾衣绳容量", capacity, "两类各限当前屏幕容量的一半，超额仅将同类最早加入的项目移入历史。图片与文字共用整条绳子，可自由混排和拖动排序。")]),
+                Field("capacity", "晾衣绳容量", capacity, "自动随屏幕和卡片大小变化。手动容量按偶数选择，图片与录像、文字各用一半，超出的同类最旧项目会移入历史。")]),
             new("shortcuts", T("快捷键与启动"), [
                 Toggle("shortcutEnabled", shortcutEnabled),
                 Field("showShortcut", "显示快捷键", showShortcut, "点击并按下组合键。录制时按 Delete 清除，按 Esc 取消。"),

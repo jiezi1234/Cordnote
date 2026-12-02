@@ -51,9 +51,9 @@ h2 svg { flex: none; stroke-width: 1.65; }
 .library[data-library=browser] { background: #f3e6d2; }
 .library-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 var(--gutter); min-height: 49px; }
 .library-header h2 { font-size: 16px; }
-[data-library=browser] .library-header { display: grid; grid-template-columns: auto auto minmax(0,1fr); gap: 7px; }
+[data-library=browser] .library-header { display: grid; grid-template-columns: 94px 52px minmax(0,1fr); gap: 7px; }
 .library-header #media-scope-title { display: grid; font-size: 14px; white-space: nowrap; }
-#media-scope-title span { grid-area: 1 / 1; }
+#media-scope-title span { grid-area: 1 / 1; overflow: hidden; text-overflow: ellipsis; }
 #media-scope-title span[aria-hidden=true] { visibility: hidden; }
 .media-scope-switch { min-height: 24px; padding-inline: 7px; border-radius: 5px; }
 [data-library=shelf] .library-header { min-height: 57px; padding-inline: calc(var(--gutter) + 4px); }
@@ -130,7 +130,7 @@ h2 svg { flex: none; stroke-width: 1.65; }
 .registration { display: flex; align-items: center; gap: 3px; }
 .media-actions { display: grid; grid-template-columns: auto 68px repeat(2,28px); align-items: center; gap: 3px; flex: none; }
 .media-actions button { border-radius: 6px; font-size: 12px; }
-.media-actions [data-action=restore] { grid-column: 1; min-width: 84px; }
+.media-actions [data-action=restore] { grid-column: 1; width: 92px; }
 .media-actions [data-action=copy] { grid-column: 2; }
 .media-actions [data-action=preview] { grid-column: 3; }
 .media-actions .media-more { grid-column: 4; }
@@ -141,19 +141,18 @@ h2 svg { flex: none; stroke-width: 1.65; }
 .action-menu [data-highlighted] { background: var(--color-accent); }
 .settings-sheet { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--card-gap); }
 .settings-group { display: block; padding: 9px var(--gutter) 8px; }
-.settings-group h2 { min-height: 23px; padding-bottom: 5px; margin-bottom: 4px; border-bottom: 1px solid var(--color-border); font-size: 13px; }
+.settings-group h2 { height: 23px; padding-bottom: 5px; margin-bottom: 4px; border-bottom: 1px solid var(--color-border); font-size: 13px; white-space: nowrap; }
 .settings-group h2 svg { width: 15px; height: 15px; color: var(--color-primary); }
 .fields { display: grid; grid-auto-rows: var(--row); }
 .field { display: flex; min-width: 0; align-items: center; justify-content: space-between; gap: 7px; font-size: 12.5px; }
 .field label { min-width: 0; color: var(--color-muted-foreground); font-weight: 475; line-height: 1.15; }
 .field-switch label { cursor: pointer; }
 .field-switch [role=switch] { --thumb-size: 16px; }
-.field-folder, .field-text, .field-choice, .field-shortcut { display: grid; grid-template-columns: var(--label-width, 38%) minmax(0, 1fr); }
+.field-folder, .field-text, .field-choice, .field-shortcut { display: grid; grid-template-columns: 42% minmax(0, 1fr); }
 .field .shortcut-recorder { width: 100%; min-width: 0; height: 24px; justify-content: space-between; padding-inline: 7px; border-radius: 5px; font-size: 12px; }
 .shortcut-recorder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shortcut-recorder[aria-pressed=true] { border-color: var(--color-ring); background: var(--color-accent); }
 .shortcut-recorder svg { flex: none; width: 13px; height: 13px; }
-html[lang=en] .fields { --label-width: 42%; }
 .field .input-wrap, .choice { position: relative; min-width: 0; width: 100%; }
 .field .input-wrap > span { display: flex; border-radius: 5px; box-shadow: none; }
 .field input, .field select { height: 24px; min-height: 0; font-size: 12px; line-height: 22px; padding-block: 0; padding-left: 7px; border-radius: 5px; }

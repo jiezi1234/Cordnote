@@ -89,7 +89,8 @@ internal sealed partial class Dashboard
             button.Padding = new Thickness(8, 2, 8, 2);
         }
         var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 12, 0) };
-        draftStatus.FontSize = 12; draftStatus.Foreground = Brush("AccentBrush");
+        draftStatus.Height = status.Height = 17;
+        draftStatus.FontSize = 12; draftStatus.Foreground = Brush("AccentBrush"); draftStatus.TextTrimming = TextTrimming.CharacterEllipsis;
         status.FontSize = 12; status.Foreground = Brush("MutedBrush"); status.TextTrimming = TextTrimming.CharacterEllipsis;
         info.Children.Add(draftStatus); info.Children.Add(status);
         var footer = new DockPanel(); DockPanel.SetDock(links, Dock.Left); DockPanel.SetDock(formats, Dock.Left); DockPanel.SetDock(actions, Dock.Right);
