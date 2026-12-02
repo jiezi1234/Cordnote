@@ -37,8 +37,13 @@ function Cover({ slide, t, thumbnail = false }: { slide: Slide; t: Translate; th
     draggable={false} onError={() => fail(slide.src)} />;
   const Icon = slide.missing ? FileQuestionMark : slide.kind === "text" ? FileText : slide.kind === "video" ? Film : ImageIcon;
   if (thumbnail) return <Icon size={18} />;
-  const label = slide.missing ? t("文件失效", "File missing") : slide.kind === "text" ? t("文字", "Text") : t("无预览", "No preview");
-  return <div className="file-cover"><Icon strokeWidth={1.25} /><span>{label}</span></div>;
+  const unreadable = !slide.missing && slide.kind === "image" && slide.src !== null && slide.src === failed;
+  const label = slide.missing ? t("文件失效", "File missing") : slide.kind === "text" ? t("文字", "Text")
+    : unreadable ? t("无法预览图片", "Image preview unavailable") : t("无预览", "No preview");
+  const formatHelp = unreadable && /\.(webp|heic|heif)$/i.test(slide.path);
+  return <div className="file-cover"><Icon strokeWidth={1.25} /><span>{label}</span>
+    {formatHelp && <small>{t("可在外观设置查看图片格式支持", "Check Image formats in Appearance")}</small>}
+  </div>;
 }
 
 function Actions({ scope, slide, t, run }: { scope: Scope; slide: Slide; t: Translate; run: (command: Command) => void }) {

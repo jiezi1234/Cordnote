@@ -18,6 +18,7 @@ internal sealed partial class Dashboard
     private readonly WebView2CompositionControl settingsWeb = new() { Visibility = Visibility.Hidden, IsHitTestVisible = false, Focusable = false };
     private readonly TaskCompletionSource<bool> settingsLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool webConnected, webClosed;
+    private bool checkingImageFormats;
     private int draftVersion;
     private DashboardPage? requestedSection;
 
@@ -91,6 +92,26 @@ internal sealed partial class Dashboard
         });
     }
 
+    private async Task CheckImageFormats()
+    {
+        if (checkingImageFormats) return;
+        checkingImageFormats = true;
+        try
+        {
+            var capabilities = await Task.Run(ImageFormatSupport.ProbeAll);
+            PostSettings(new
+            {
+                type = "image-formats",
+                state = new { status = "ready", results = capabilities.Select(result => new { name = result.Name, available = result.CanDecode }) }
+            });
+        }
+        catch (Exception ex)
+        {
+            PostSettings(new { type = "image-formats", state = new { status = "error", message = ex.Message } });
+        }
+        finally { checkingImageFormats = false; }
+    }
+
     private void OnSettingsMessage(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
         if (webClosed || e.Source != "about:blank") return;
@@ -114,6 +135,7 @@ internal sealed partial class Dashboard
                     if (requestedSection is { } page) { requestedSection = null; Navigate(page); }
                     break;
                 case "media": RunMediaAction(msg); break;
+                case "check-image-formats": _ = CheckImageFormats(); break;
                 case "text-preview": _ = SendTextPreview(msg); break;
                 case "hide": Hide(); break;
                 case "shortcut-key":

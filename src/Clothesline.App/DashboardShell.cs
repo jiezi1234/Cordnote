@@ -18,7 +18,7 @@ using Clothesline.Core;
 
 namespace Clothesline.App;
 
-internal enum DashboardPage { Shelf, History, Sources, Shortcuts, Appearance, Formats }
+internal enum DashboardPage { Shelf, History, Sources, Shortcuts, Appearance }
 
 public sealed class DashboardThumbnailConverter : IValueConverter
 {
@@ -44,7 +44,7 @@ internal sealed partial class Dashboard : Window
 {
     private readonly LibraryRuntime? library;
     private readonly ListBox history = new(), historyText = new(), shelfList = new();
-    private readonly TextBlock status = new(), draftStatus = new();
+    private readonly TextBlock status = new(), settingsStatus = new();
     private readonly TextBox screenshot = new(), videoFolder = new(), historySearch = new();
     private readonly ShortcutSettingButton showShortcut = new(), hideShortcut = new();
     private readonly TextBox[] extras = [new(), new(), new()];
@@ -68,7 +68,7 @@ internal sealed partial class Dashboard : Window
     private readonly Button save, discard, pauseCollection;
     private readonly FrameworkElement shelfEmpty, historyEmpty;
     private readonly Dictionary<DashboardPage, FrameworkElement> sections = new();
-    private readonly string[] titles = [T("晾衣绳列表"), T("本地历史"), T("来源与设置"), T("快捷键与启动"), T("外观与语言"), T("格式支持")];
+    private readonly string[] titles = [T("晾衣绳列表"), T("本地历史"), T("来源与设置"), T("快捷键与启动"), T("外观与语言")];
     private bool fillingSettings;
     private string savedFingerprint = "";
     public bool Exiting { get; set; }
@@ -108,6 +108,7 @@ internal sealed partial class Dashboard : Window
         BuildNativeSettings();
         Content = CreateDesktop(controller, quit);
         UiAccessibility.Install(this); UiAccessibility.LiveStatus(this, status);
+        UiAccessibility.LiveStatus(this, settingsStatus);
         PreviewKeyDown += (_, e) =>
         {
             if (HandleNativeShortcutKey(e)) return;

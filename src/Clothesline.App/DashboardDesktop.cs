@@ -73,8 +73,6 @@ internal sealed partial class Dashboard
         AddLibrary(DashboardPage.History, HistoryPanel(), 1);
         Grid.SetColumnSpan(settingsWeb, 2); Grid.SetRowSpan(settingsWeb, 2);
         Panel.SetZIndex(settingsWeb, 1); body.Children.Add(settingsWeb);
-        var formats = new ImageFormatPanel(compact: true);
-        sections.Add(DashboardPage.Formats, formats);
         Grid.SetRow(body, 1); desk.Children.Add(body);
 
         var github = Button("GitHub", ShowGithubCard, "QuietButton");
@@ -82,19 +80,21 @@ internal sealed partial class Dashboard
         var links = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         links.Children.Add(github); links.Children.Add(donate);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        settingsStatus.Margin = new Thickness(10, 0, 12, 0);
+        settingsStatus.VerticalAlignment = VerticalAlignment.Center;
+        settingsStatus.FontSize = 12;
+        actions.Children.Add(settingsStatus);
         actions.Children.Add(discard); actions.Children.Add(save);
         foreach (var button in new[] { github, donate, discard, save })
         {
             button.MinHeight = 28; button.Margin = new Thickness(0, 0, 3, 0);
             button.Padding = new Thickness(8, 2, 8, 2);
         }
-        var info = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(10, 0, 12, 0) };
-        draftStatus.Height = status.Height = 17;
-        draftStatus.FontSize = 12; draftStatus.Foreground = Brush("AccentBrush"); draftStatus.TextTrimming = TextTrimming.CharacterEllipsis;
+        status.VerticalAlignment = VerticalAlignment.Center;
+        status.Margin = new Thickness(10, 0, 12, 0);
         status.FontSize = 12; status.Foreground = Brush("MutedBrush"); status.TextTrimming = TextTrimming.CharacterEllipsis;
-        info.Children.Add(draftStatus); info.Children.Add(status);
-        var footer = new DockPanel(); DockPanel.SetDock(links, Dock.Left); DockPanel.SetDock(formats, Dock.Left); DockPanel.SetDock(actions, Dock.Right);
-        footer.Children.Add(links); footer.Children.Add(formats); footer.Children.Add(actions); footer.Children.Add(info);
+        var footer = new DockPanel(); DockPanel.SetDock(links, Dock.Left); DockPanel.SetDock(actions, Dock.Right);
+        footer.Children.Add(links); footer.Children.Add(actions); footer.Children.Add(status);
         saveBar.Child = footer; saveBar.Background = Brush("SurfaceBrush"); saveBar.BorderBrush = Brush("LineBrush");
         saveBar.BorderThickness = new Thickness(0, 1, 0, 0); saveBar.Padding = new Thickness(8, 5, 7, 5);
         Grid.SetRow(saveBar, 2); desk.Children.Add(saveBar);

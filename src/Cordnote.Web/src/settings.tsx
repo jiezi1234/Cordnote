@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
-import { Check, ChevronDown, FolderOpen, Inbox, Keyboard, RefreshCw, SlidersHorizontal } from "lucide-react";
+import { Check, ChevronDown, FolderOpen, Inbox, Keyboard, RefreshCw, SlidersHorizontal, X } from "lucide-react";
+import { Popover } from "@base-ui/react/popover";
 import { Card } from "../vendor/coss/card";
 import { Button } from "../vendor/coss/button";
 import { Input } from "../vendor/coss/input";
@@ -14,8 +15,10 @@ type Field = { id: string; label: string; help: string; kind: string; choices?: 
 type CapacityOption = { value: number; label: string };
 type Group = { id: string; title: string; fields: Field[] };
 type Configuration = { type: "init"; lang: string; browse: string; groups: Group[] };
+type FormatCheck = { status: "checking" } | { status: "ready"; results: { name: string; available: boolean }[] } | { status: "error"; message: string };
 type Message = Configuration | { type: "focus"; id: string } | { type: "draft"; version: number; values: Values }
   | { type: "info"; values: Values; capacityOptions?: CapacityOption[] } | ({ type: "library" } & MediaSnapshot)
+  | { type: "image-formats"; state: FormatCheck }
   | { type: "shortcut-recording"; id: string; prompt: string; hint: string } | { type: "shortcut-recording"; id: null };
 const host = window.chrome?.webview;
 const groupIcons = { sources: FolderOpen, collection: Inbox, shortcuts: Keyboard, appearance: SlidersHorizontal };
@@ -27,13 +30,14 @@ const labels: Record<string, [string, string]> = {
   shortcutEnabled: ["全局快捷键", "Global shortcuts"], showShortcut: ["展开", "Show"], hideShortcut: ["收起", "Hide"],
   shortcutStatus: ["注册状态", "Registration"], login: ["登录时启动", "Start at sign-in"],
   cardSize: ["卡片大小", "Card size"], protection: ["展开保护", "Stay open"], motion: ["减少动画", "Reduce motion"],
-  sound: ["提示音", "Capture sound"], language: ["语言", "Language"],
+  sound: ["提示音", "Capture sound"], language: ["语言", "Language"], imageFormats: ["图片格式支持", "Image formats"],
 };
 
 function Settings() {
   const [config, setConfig] = useState<Configuration>();
   const [values, setValues] = useState<Values>({});
   const [capacityOptions, setCapacityOptions] = useState<CapacityOption[]>([]);
+  const [formatCheck, setFormatCheck] = useState<FormatCheck>();
   const [media, setMedia] = useState<MediaSnapshot>({ shelf: [], history: [] });
   const [mediaScope, setMediaScope] = useState<Scope>("shelf");
   const [recording, setRecording] = useState<{ id: string; prompt: string; hint: string } | null>(null);
@@ -53,6 +57,7 @@ function Settings() {
           break;
         }
         case "library": setMedia({ shelf: message.shelf, history: message.history }); break;
+        case "image-formats": setFormatCheck(message.state); break;
         case "shortcut-recording": setRecording(message.id === null ? null : message); break;
         case "draft": version.current = message.version; setValues(current => ({ ...current, ...message.values })); break;
         case "info":
@@ -84,7 +89,7 @@ function Settings() {
     if (!config) return;
     host?.postMessage({ type: "mounted" });
     const keydown = (event: KeyboardEvent) => {
-      if (!event.defaultPrevented && !event.repeat && !event.isComposing && event.key === "Escape" && !document.querySelector('[role="menu"]'))
+      if (!event.defaultPrevented && !event.repeat && !event.isComposing && event.key === "Escape" && !document.querySelector('[role="menu"], [data-image-format-popup]'))
         host?.postMessage({ type: "hide" });
     };
     window.addEventListener("keydown", keydown);
@@ -100,6 +105,10 @@ function Settings() {
     setValues(current => ({ ...current, [id]: value }));
     host?.postMessage({ type: "edit", version: version.current, id, value });
   }
+  function checkFormats() {
+    setFormatCheck({ status: "checking" });
+    host?.postMessage({ type: "check-image-formats" });
+  }
   function choiceText(id: string, original: string, index: number) {
     if (id === "retention") return [t("永久", "Forever"), t("7 天", "7 days"), t("30 天", "30 days")][index] ?? original;
     if (id === "cardSize") return ["80%", "100%", "120%"][index] ?? original;
@@ -111,7 +120,34 @@ function Settings() {
     const help = f.id === "capacity" && values.capacityHelp ? values.capacityHelp + "\n" + f.help : f.help || f.label;
     const common = { id: f.id, title: help, "aria-description": help };
     let control: React.ReactNode;
-    if (f.kind === "switch") control = <Switch {...common} checked={value === true} onCheckedChange={v => edit(f.id, v)} />;
+    if (f.id === "imageFormats") control = <Popover.Root onOpenChange={open => { if (open && !formatCheck) checkFormats(); }}>
+      <Popover.Trigger render={<Button id={f.id} variant="outline" size="xs" aria-labelledby={f.id + "-label"} />}>
+        {t("查看", "View")}
+      </Popover.Trigger>
+      <Popover.Portal>
+        <Popover.Positioner side="top" align="end" sideOffset={8} className="image-format-position">
+          <Popover.Popup data-image-format-popup className="image-format-popup">
+            <div className="image-format-header">
+              <Popover.Title>{label(f)}</Popover.Title>
+              <Popover.Close render={<Button variant="ghost" size="icon-xs" aria-label={t("关闭", "Close")} />}><X /></Popover.Close>
+            </div>
+            <Popover.Description>{t("使用 Windows 图像组件读取内置样本。", "Checks built-in samples with Windows image components.")}</Popover.Description>
+            <div className="image-format-status" role="status" aria-live="polite">
+              {formatCheck?.status === "ready"
+                ? <ul className="image-format-results">{formatCheck.results.map(result =>
+                    <li key={result.name} data-format-result><span>{result.name}</span>
+                      <span>{result.available ? t("可读取", "Readable") : t("样本无法读取", "Sample unreadable")}</span>
+                    </li>)}</ul>
+                : <p>{formatCheck?.status === "error" ? formatCheck.message : t("正在检测…", "Checking…")}</p>}
+            </div>
+            <Button type="button" variant="outline" size="xs" disabled={formatCheck?.status === "checking"} onClick={checkFormats}>
+              <RefreshCw />{t("重新检测", "Check again")}
+            </Button>
+          </Popover.Popup>
+        </Popover.Positioner>
+      </Popover.Portal>
+    </Popover.Root>;
+    else if (f.kind === "switch") control = <Switch {...common} checked={value === true} onCheckedChange={v => edit(f.id, v)} />;
     else if (f.kind === "shortcut") {
       const current = String(value || t("未设置", "Not set"));
       const capture = recording?.id === f.id ? recording : null;
@@ -158,7 +194,7 @@ function Settings() {
       </div>;
     }
     return <div key={f.id} className={"field field-" + f.kind} data-field={f.id}>
-      <label htmlFor={f.id} title={help}>{label(f)}</label>{control}
+      <label id={f.id === "imageFormats" ? f.id + "-label" : undefined} htmlFor={f.id} title={help}>{label(f)}</label>{control}
     </div>;
   }
   return <main ref={panel} data-reduce-motion={typeof values.motion === "boolean" ? values.motion : undefined}>

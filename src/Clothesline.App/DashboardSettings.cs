@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using Clothesline.Core;
 
 namespace Clothesline.App;
@@ -23,6 +24,7 @@ internal sealed partial class Dashboard
     private readonly SettingGroup[] settingsGroups;
     private readonly Dictionary<string, Setting> settingsById;
     private readonly Viewbox nativeSettings = new() { StretchDirection = StretchDirection.DownOnly };
+    private Popup? imageFormatsPopup;
 
     private SettingGroup[] CreateSettingGroups()
     {
@@ -36,6 +38,7 @@ internal sealed partial class Dashboard
         showShortcut.LostKeyboardFocus += (_, _) => { if (recordingShortcut?.Control == showShortcut) StopShortcutRecording(); };
         hideShortcut.LostKeyboardFocus += (_, _) => { if (recordingShortcut?.Control == hideShortcut) StopShortcutRecording(); };
         var retry = Button(T("重试当前注册"), () => { library?.Desktop?.RetryShortcut(); UpdateShortcutHint(); SendSettingInfo(); });
+        var formats = Button(T("图片格式支持"), ShowNativeImageFormats);
         return [
             new("sources", T("来源与设置"), [
                 Field("screenshot", "截图目录", screenshot, "首次选择只监听新增文件；已有文件可手动导入。", true),
@@ -58,8 +61,32 @@ internal sealed partial class Dashboard
                 Field("protection", "展开保护期", protection, "给鼠标移入晾衣绳预留时间；保存后立即生效，已展开时重新计时。"),
                 Toggle("motion", motion, "关闭卡片入场、摆动、取下及绳线淡入；Windows 关闭动画时也会自动停用。鼠标进入卡片时立即停稳。"),
                 Toggle("sound", sound, "连续收集最多每 2 秒播放一次；暂停或当前屏幕全屏时静音。提示音遵循 Windows 声音方案和音量设置。"),
-                Field("language", "界面语言（重启后生效）", language, "保存后，请先保存编辑内容，再从托盘退出并重新打开应用。")])
+                Field("language", "界面语言（重启后生效）", language, "保存后，请先保存编辑内容，再从托盘退出并重新打开应用。"),
+                Field("imageFormats", "图片格式支持", formats)])
         ];
+    }
+
+    private void ShowNativeImageFormats()
+    {
+        if (imageFormatsPopup is null)
+        {
+            imageFormatsPopup = new Popup
+            {
+                PlacementTarget = settingsById["imageFormats"].Control,
+                Placement = PlacementMode.Top,
+                VerticalOffset = -6,
+                StaysOpen = false,
+                Child = new Border
+                {
+                    Background = Brush("SurfaceBrush"),
+                    BorderBrush = Brush("LineStrongBrush"),
+                    BorderThickness = new Thickness(1),
+                    Child = new ScrollViewer { Width = 380, Height = 330, Content = new ImageFormatPanel() }
+                }
+            };
+            IsVisibleChanged += (_, _) => { if (!IsVisible) imageFormatsPopup.IsOpen = false; };
+        }
+        imageFormatsPopup.IsOpen = true;
     }
 
     private void BuildNativeSettings()

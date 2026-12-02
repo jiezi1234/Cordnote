@@ -61,6 +61,12 @@ internal static class DashboardDiagnostics
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
                 Check("coss-settings-share-one-page", await Web("document.querySelectorAll('.settings-sheet section[data-slot=card]').length === 4 && document.querySelectorAll('[role=switch]').length === 7 && document.querySelectorAll('select').length === 6 && document.querySelectorAll('#sources input').length === 5 && !!document.querySelector('#history-search') && document.querySelectorAll('button.shortcut-recorder').length === 2") == "true");
+                Check("format-detection-is-in-settings-and-closed-by-default", await Web("!!document.querySelector('#appearance #imageFormats') && !document.querySelector('[data-image-format-popup]')") == "true"
+                    && !UiAccessibility.Descendants(dashboard).OfType<TextBlock>().Any(text => text.IsVisible && AutomationProperties.GetName(text) == T("图片格式检测结果")));
+                await Web("document.getElementById('imageFormats').click()");
+                Check("opening-format-settings-checks-both-samples", await WaitForWeb("document.querySelectorAll('[data-format-result]').length === 2 && document.querySelector('[data-image-format-popup]').textContent.includes('WebP') && document.querySelector('[data-image-format-popup]').textContent.includes('HEIC')"));
+                await Web("document.querySelector('[data-image-format-popup] button').click()");
+                Check("closing-format-settings-keeps-dashboard-open", await WaitForWeb("!document.querySelector('[data-image-format-popup]')") && dashboard.IsVisible);
                 await Task.Delay(400); // Allow the composition surface to present its first frame.
                 Capture(dashboard, Path.Combine(directory, "dashboard-empty.png"));
                 var files = DemoAssets.Create(Path.Combine(directory, "fixtures", Guid.NewGuid().ToString("N")));
@@ -249,8 +255,24 @@ internal static class DashboardDiagnostics
                 dashboard.ShowSources(); dashboard.UpdateLayout();
                 Check("focus-changes-retain-unsaved-fields", source.Text == chosen && size.SelectedIndex == 2 && protection.SelectedIndex == 3 && dashboard.HasUnsavedChanges);
                 Click("暂停收集"); Check("pausing-collection-keeps-settings-draft", runtime.Settings.Paused && source.Text == chosen && dashboard.HasUnsavedChanges && shelf.RevealProtectionSeconds == 10);
+                Rect SettingsStatusBounds(string message)
+                {
+                    dashboard.UpdateLayout();
+                    var text = UiAccessibility.Descendants(dashboard).OfType<TextBlock>().SingleOrDefault(t => t.IsVisible && t.Text == T(message));
+                    return text is null ? Rect.Empty : Bounds(text);
+                }
+                var discardBounds = Bounds(Action("撤销更改"));
+                var saveBounds = Bounds(Action("保存设置"));
+                var unsavedBounds = SettingsStatusBounds("有未保存的更改");
                 Click("保存设置");
                 Check("saving-applies-draft-across-sections", runtime.Store.LoadSettings().ScreenshotFolder == chosen && runtime.Store.LoadSettings().CardSizePercent == 120 && runtime.Settings.Paused && !dashboard.HasUnsavedChanges && !Action("保存设置").IsEnabled);
+                var savedBounds = SettingsStatusBounds("已保存");
+                Check("settings-feedback-shares-save-row-with-stable-actions", !unsavedBounds.IsEmpty && !savedBounds.IsEmpty
+                    && discardBounds.Left - unsavedBounds.Right is > 0 and <= 14
+                    && Math.Abs(unsavedBounds.Right - savedBounds.Right) <= 1
+                    && Math.Abs((unsavedBounds.Top + unsavedBounds.Bottom - saveBounds.Top - saveBounds.Bottom) / 2) <= 1
+                    && Math.Abs(unsavedBounds.Top - savedBounds.Top) <= 1
+                    && Bounds(Action("撤销更改")) == discardBounds && Bounds(Action("保存设置")) == saveBounds);
                 Check("saving-protection-persists-and-applies-to-running-controller", runtime.Settings.RevealProtectionSeconds == 30 && runtime.Store.LoadSettings().RevealProtectionSeconds == 30 && shelf.RevealProtectionSeconds == 30);
                 Check("saving-capacity-applies-live-quota", runtime.Store.LoadSettings().ShelfCapacityLimit == 2 && runtime.Capacity == 2);
                 Click("恢复收集"); dashboard.ShowDesktopSettings(); dashboard.UpdateLayout();
@@ -324,9 +346,6 @@ internal static class DashboardDiagnostics
                             overflow.Add(AutomationProperties.GetName(control) + ":" + rect);
                     }
                     checks.Add(new { name = "native-actions-fit-small-window-" + locale.Code, passed = overflow.Count == 0, overflow }); passed &= overflow.Count == 0;
-                    var deadline = DateTime.UtcNow.AddSeconds(30);
-                    while (!Action("重新检测").IsEnabled && DateTime.UtcNow < deadline) await Task.Delay(25);
-                    if (!Action("重新检测").IsEnabled) throw new TimeoutException("Image format panel did not finish its probe.");
                     dashboard.Close(); dashboard = null;
                 }
             }

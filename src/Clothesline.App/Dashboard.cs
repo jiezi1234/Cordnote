@@ -108,6 +108,8 @@ internal sealed partial class Dashboard
             CardSizePercent = DraftCardSize, RevealProtectionSeconds = protection.SelectedIndex >= 0 ? protectionDurations[protection.SelectedIndex] : Clothesline.Core.RevealGate.DefaultProtectionSeconds,
             CaptureSound = sound.IsChecked == true, Language = language.SelectedValue as string ?? "zh-CN" });
         FillSettings();
+        settingsStatus.Foreground = Brush("MutedBrush");
+        settingsStatus.Text = T("已保存");
     }
     private async void Import()
     {
@@ -143,7 +145,9 @@ internal sealed partial class Dashboard
     {
         if (fillingSettings) return;
         var dirty = library is not null && HasUnsavedChanges;
-        draftStatus.Text = dirty ? T("有未保存的更改") : ""; draftStatus.Visibility = dirty ? Visibility.Visible : Visibility.Hidden; save.IsEnabled = discard.IsEnabled = dirty;
+        settingsStatus.Foreground = Brush("AccentBrush");
+        settingsStatus.Text = dirty ? T("有未保存的更改") : "";
+        save.IsEnabled = discard.IsEnabled = dirty;
     }
     private void UpdateCollectionState()
     {
@@ -160,7 +164,7 @@ internal sealed partial class Dashboard
     }
     public void SetStatus(string text)
     {
-        if (text == T("设置已保存，开始监听新增图片与录像；首次选择目录不会导入旧文件。")) text = T("已保存");
+        if (text == T("设置已保存，开始监听新增图片与录像；首次选择目录不会导入旧文件。")) text = "";
         if (library is not null && library.Settings.Language != Clothesline.Core.UiText.Language)
             text = string.Join(" · ", new[] { text, T("语言设置已保存，重启应用后生效。") }.Where(part => part.Length > 0));
         status.Text = text;
