@@ -7,6 +7,7 @@ import { Button } from "../vendor/coss/button";
 import { Card } from "../vendor/coss/card";
 import { Input } from "../vendor/coss/input";
 import { CoverflowCarousel } from "../vendor/ruixen/CoverflowCarousel";
+import { TiltFrame } from "./TiltFrame";
 
 type Slide = { id: string; title: string; path: string; kind: "image" | "video" | "text"; missing: boolean; detail: string; src: string | null; archivedAt: number | null; textVersion?: string };
 export type MediaSnapshot = { shelf: Slide[]; history: Slide[] };
@@ -202,25 +203,29 @@ export function MediaLibraries({ media, scope, onScopeChange, lang, reduceMotion
     document.startViewTransition(() => flushSync(() => onScopeChange(nextScope)));
   }
   return <div className="libraries">
-    <Card className="library" render={<section aria-labelledby="shelf-title" data-library="shelf" data-media-scope={scope} />}>
-      <header className="library-header"><h2 id="shelf-title">{title}</h2>
-        <span className="library-count">{t(slides.length + " 个项目", slides.length === 1 ? "1 item" : slides.length + " items")}</span>
-      </header>
-      <CoverflowCarousel slides={slides} id="shelf-stage" label={title} previous={t("上一项", "Previous item")} next={t("下一项", "Next item")}
-        reduceMotion={reduceMotion} selectedId={selected?.id} onSelect={select} renderCover={slide => <Cover slide={slide} t={t} />}
-        empty={<div className="gallery-empty">
-          <ImageIcon size={17} aria-hidden="true" />
-          <p>{filter ? t("无匹配记录", "No matches") : scope === "shelf" ? t("暂无项目", "No items") : t("暂无记录", "No history")}</p>
-        </div>}
-        onOpen={open} onShortcut={(event, slide) => {
-          if (scope !== "shelf") return;
-          if (event.key === "Delete" && !event.ctrlKey && !event.altKey && !event.shiftKey) { event.preventDefault(); send(scope, slide.id, "archive"); }
-          if (event.ctrlKey && event.key.toLowerCase() === "c" && !slide.missing) { event.preventDefault(); send(scope, slide.id, "copy"); }
-        }} />
-      {selected ? <Caption scope={scope} slide={selected} index={selectedIndex} count={slides.length} t={t} send={send} />
-        : <div className="caption" aria-hidden="true" />}
-    </Card>
-    <MediaIndex slides={slides} scope={scope} onScopeChange={switchScope} selectedIndex={selectedIndex} onSelect={select}
-      query={query} onQueryChange={next => setQueries(current => ({ ...current, [scope]: next }))} lang={lang} t={t} onOpen={open} />
+    <TiltFrame enabled={!reduceMotion}>
+      <Card className="library" render={<section aria-labelledby="shelf-title" data-library="shelf" data-media-scope={scope} />}>
+        <header className="library-header"><h2 id="shelf-title">{title}</h2>
+          <span className="library-count">{t(slides.length + " 个项目", slides.length === 1 ? "1 item" : slides.length + " items")}</span>
+        </header>
+        <CoverflowCarousel slides={slides} id="shelf-stage" label={title} previous={t("上一项", "Previous item")} next={t("下一项", "Next item")}
+          reduceMotion={reduceMotion} selectedId={selected?.id} onSelect={select} renderCover={slide => <Cover slide={slide} t={t} />}
+          empty={<div className="gallery-empty">
+            <ImageIcon size={17} aria-hidden="true" />
+            <p>{filter ? t("无匹配记录", "No matches") : scope === "shelf" ? t("暂无项目", "No items") : t("暂无记录", "No history")}</p>
+          </div>}
+          onOpen={open} onShortcut={(event, slide) => {
+            if (scope !== "shelf") return;
+            if (event.key === "Delete" && !event.ctrlKey && !event.altKey && !event.shiftKey) { event.preventDefault(); send(scope, slide.id, "archive"); }
+            if (event.ctrlKey && event.key.toLowerCase() === "c" && !slide.missing) { event.preventDefault(); send(scope, slide.id, "copy"); }
+          }} />
+        {selected ? <Caption scope={scope} slide={selected} index={selectedIndex} count={slides.length} t={t} send={send} />
+          : <div className="caption" aria-hidden="true" />}
+      </Card>
+    </TiltFrame>
+    <TiltFrame enabled={!reduceMotion}>
+      <MediaIndex slides={slides} scope={scope} onScopeChange={switchScope} selectedIndex={selectedIndex} onSelect={select}
+        query={query} onQueryChange={next => setQueries(current => ({ ...current, [scope]: next }))} lang={lang} t={t} onOpen={open} />
+    </TiltFrame>
   </div>;
 }
