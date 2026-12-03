@@ -150,6 +150,7 @@ h2 svg { flex: none; stroke-width: 1.65; }
 .action-menu [role=menuitem] { display: flex; gap: 9px; align-items: center; padding: 7px 9px; border-radius: 4px; font-size: 13px; cursor: pointer; outline: none; }
 .action-menu [data-highlighted] { background: var(--color-accent); }
 .settings-sheet { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--card-gap); }
+.settings-group-frame { display: grid; min-width: 0; }
 .settings-group { display: block; padding: 9px var(--gutter) 8px; }
 .settings-group h2 { height: 23px; padding-bottom: 5px; margin-bottom: 4px; border-bottom: 1px solid var(--color-border); font-size: 13px; white-space: nowrap; }
 .settings-group h2 svg { width: 15px; height: 15px; color: var(--color-primary); }
@@ -206,6 +207,17 @@ h2 svg { flex: none; stroke-width: 1.65; }
   main[data-reduce-motion=false] .settings-sheet { animation: settings-arrival 200ms 65ms ease-out backwards; }
   main[data-reduce-motion=false] button:not([role=switch], :disabled) { transition: translate 120ms ease-out, background-color 120ms ease-out; }
   main[data-reduce-motion=false] button:not([role=switch], :disabled):active { translate: 0 1px; }
+}
+@media (prefers-reduced-motion: no-preference) and (any-hover: hover) and (any-pointer: fine) and (forced-colors: none) {
+  main[data-reduce-motion=false] .settings-group {
+    transition: transform 180ms ease-out, border-color 150ms ease-out;
+  }
+  main[data-reduce-motion=false] .settings-group-frame[data-tilting=true]:hover > .settings-group {
+    z-index: 1;
+    transform: perspective(820px)
+      rotateX(calc(var(--card-pointer-y) * -3.5deg)) rotateY(calc(var(--card-pointer-x) * 4.5deg));
+    transition-timing-function: cubic-bezier(.2, .7, .2, 1);
+  }
 }
 :root { view-transition-name: none; }
 ::view-transition { pointer-events: none; }

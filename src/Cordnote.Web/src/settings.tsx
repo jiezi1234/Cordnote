@@ -33,6 +33,21 @@ const labels: Record<string, [string, string]> = {
   sound: ["提示音", "Capture sound"], language: ["语言", "Language"], imageFormats: ["图片格式支持", "Image formats"],
 };
 
+function tiltSettingsCard(event: React.PointerEvent<HTMLDivElement>) {
+  if (event.pointerType !== "mouse" || event.buttons !== 0) return;
+  const frame = event.currentTarget;
+  const bounds = frame.getBoundingClientRect();
+  if (!bounds.width || !bounds.height) return;
+  const clamp = (value: number) => Math.max(-1, Math.min(1, value));
+  frame.style.setProperty("--card-pointer-x", String(clamp((event.clientX - bounds.left) / bounds.width * 2 - 1)));
+  frame.style.setProperty("--card-pointer-y", String(clamp((event.clientY - bounds.top) / bounds.height * 2 - 1)));
+  frame.dataset.tilting = "true";
+}
+
+function settleSettingsCard(event: React.PointerEvent<HTMLDivElement>) {
+  delete event.currentTarget.dataset.tilting;
+}
+
 function Settings() {
   const [config, setConfig] = useState<Configuration>();
   const [values, setValues] = useState<Values>({});
@@ -203,10 +218,13 @@ function Settings() {
       send={(scope, id, action) => host?.postMessage({ type: "media", scope, id, action })} />
     <div className="settings-sheet">{config.groups.map(group => {
       const Icon = groupIcons[group.id as keyof typeof groupIcons];
-      return <Card key={group.id} className="settings-group" render={<section id={group.id} aria-labelledby={group.id + "-title"} />}>
-        <h2 id={group.id + "-title"}>{Icon && <Icon aria-hidden="true" />}{label(group)}</h2>
-        <div className="fields">{group.fields.map(field)}</div>
-      </Card>;
+      return <div key={group.id} className="settings-group-frame" onPointerMove={values.motion === false ? tiltSettingsCard : undefined}
+        onPointerLeave={settleSettingsCard} onPointerCancel={settleSettingsCard}>
+        <Card className="settings-group" render={<section id={group.id} aria-labelledby={group.id + "-title"} />}>
+          <h2 id={group.id + "-title"}>{Icon && <Icon aria-hidden="true" />}{label(group)}</h2>
+          <div className="fields">{group.fields.map(field)}</div>
+        </Card>
+      </div>;
     })}</div>
   </main>;
 }
