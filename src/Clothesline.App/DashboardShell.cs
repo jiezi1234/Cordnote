@@ -79,14 +79,16 @@ internal sealed partial class Dashboard : Window
         this.library = library; Resources = DashboardTheme.Create();
         if (!SystemParameters.HighContrast)
         {
-            Resources["CanvasBrush"] = DemoAssets.Brush("#EADCC7");
-            Resources["SurfaceBrush"] = DemoAssets.Brush("#FBF5E9");
-            Resources["TextBrush"] = DemoAssets.Brush("#39291F");
-            Resources["AccentBrush"] = DemoAssets.Brush("#A34126");
-            Resources["MutedBrush"] = Resources["Ink2Brush"] = DemoAssets.Brush("#6D5140");
-            Resources["LineBrush"] = DemoAssets.Brush("#D4BFA7");
-            Resources["LineStrongBrush"] = DemoAssets.Brush("#CBB39B");
-            Resources["HoverBrush"] = Resources["AccentSoftBrush"] = Resources["SelectedBrush"] = DemoAssets.Brush("#F3DEC8");
+            Resources["CanvasBrush"] = DemoAssets.Brush("#FAF9F5");
+            Resources["SurfaceBrush"] = Resources["AccentTextBrush"] = DemoAssets.Brush("#FFFCF7");
+            Resources["SoftBrush"] = DemoAssets.Brush("#F4EFE6");
+            Resources["TextBrush"] = DemoAssets.Brush("#302820");
+            Resources["AccentBrush"] = DemoAssets.Brush("#805D40");
+            Resources["MutedBrush"] = Resources["Ink2Brush"] = DemoAssets.Brush("#645646");
+            Resources["LineBrush"] = Resources["GlassBorderBrush"] = DemoAssets.Brush("#DED3C4");
+            Resources["LineStrongBrush"] = DemoAssets.Brush("#C8B7A5");
+            Resources["HoverBrush"] = DemoAssets.Brush("#F1E8DA");
+            Resources["AccentSoftBrush"] = Resources["SelectedBrush"] = DemoAssets.Brush("#EEE1CF");
         }
         Resources["ButtonCorners"] = new CornerRadius(7);
         var primary = new Style(typeof(Button), (Style)Resources["PrimaryButton"]);
