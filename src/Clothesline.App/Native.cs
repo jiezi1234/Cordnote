@@ -44,6 +44,14 @@ internal static class Native
     [DllImport("user32.dll")] internal static extern bool UnregisterHotKey(nint hwnd, int id);
     [DllImport("dwmapi.dll")] internal static extern int DwmGetWindowAttribute(nint hwnd, uint attr, out Rect value, int size);
     [DllImport("dwmapi.dll")] private static extern int DwmGetWindowAttribute(nint hwnd, uint attr, out int value, int size);
+    [StructLayout(LayoutKind.Sequential)] private struct Margins { public int Left, Right, Top, Bottom; }
+    [DllImport("dwmapi.dll")] private static extern int DwmExtendFrameIntoClientArea(nint hwnd, ref Margins margins);
+    internal static void EnableWindowShadow(nint hwnd)
+    {
+        // A one-pixel extended frame lets DWM draw its native drop shadow around a borderless window.
+        var margins = new Margins { Left = 1, Right = 1, Top = 1, Bottom = 1 };
+        DwmExtendFrameIntoClientArea(hwnd, ref margins);
+    }
     [DllImport("user32.dll")] internal static extern bool DestroyIcon(nint icon);
 
     public static PixelPoint Cursor { get { GetCursorPos(out var p); return new(p.X, p.Y); } }

@@ -108,7 +108,8 @@ internal sealed partial class Dashboard : Window
         settingsGroups = CreateSettingGroups();
         settingsById = settingsGroups.SelectMany(group => group.Fields).ToDictionary(field => field.Id);
         BuildNativeSettings();
-        Content = CreateDesktop(controller, quit);
+        Content = new Border { BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(1), Child = CreateDesktop(controller, quit) };
+        SourceInitialized += (_, _) => Native.EnableWindowShadow(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         UiAccessibility.Install(this); UiAccessibility.LiveStatus(this, status);
         UiAccessibility.LiveStatus(this, settingsStatus);
         PreviewKeyDown += (_, e) =>
