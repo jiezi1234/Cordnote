@@ -20,6 +20,7 @@ internal class OverlayWindow : Window
     private EventHandler? entranceCompleted;
     private bool overlayClosed;
     internal bool EntrancePrepared { get; private set; }
+    internal bool CoveredByPreview { get; private set; }
     internal AnimationClock? EntranceClock => entranceClock;
     internal bool AcceptsKeyboard { get; private set; }
     internal void SetKeyboardInput(bool enabled)
@@ -51,7 +52,7 @@ internal class OverlayWindow : Window
             BeginAnimation(OpacityProperty, fade);
         }
     }
-    internal void PrepareShelfPresentation(PixelRect rect, MonitorInfo monitor)
+    internal void PrepareShelfPresentation(PixelRect rect, MonitorInfo monitor, bool raise = true)
     {
         ObjectDisposedException.ThrowIf(overlayClosed, this);
         var entering = !IsVisible || EntrancePrepared;
@@ -61,16 +62,17 @@ internal class OverlayWindow : Window
             EntrancePrepared = true; Opacity = 0;
             // Every HWND, DPI transition and layout is ready before any member of the row fades in.
             Native.MoveAndGetScale(this, monitor);
-            Native.Place(this, rect);
+            Native.Place(this, rect, raise);
             DesktopLifecycle.FollowForeground(this);
             if (!IsVisible) Show();
         }
-        Native.Place(this, rect); UpdateLayout();
+        Native.Place(this, rect, raise); UpdateLayout();
     }
     internal virtual void RevealPreparedEntrance(AnimationClock? fade)
     {
         if (!EntrancePrepared || !IsVisible) return;
         EntrancePrepared = false;
+        if (CoveredByPreview) return;
         if (fade is null) { Opacity = 1; return; }
         entranceClock = fade;
         entranceCompleted = (_, _) =>
@@ -90,7 +92,13 @@ internal class OverlayWindow : Window
     public virtual void StopMotion()
     {
         opacityGeneration++; DetachEntranceClock(); BeginAnimation(OpacityProperty, null);
-        Opacity = EntrancePrepared ? 0 : 1;
+        Opacity = EntrancePrepared || CoveredByPreview ? 0 : 1;
+    }
+    internal void SetPreviewCoverage(bool covered)
+    {
+        if (CoveredByPreview == covered) return;
+        CoveredByPreview = covered;
+        StopMotion();
     }
     public virtual void Dismiss() { Hide(); EntrancePrepared = false; StopMotion(); }
 }
@@ -260,7 +268,7 @@ internal sealed class CardWindow : OverlayWindow
     }
     internal override void RevealPreparedEntrance(AnimationClock? fade)
     {
-        var entering = EntrancePrepared && IsVisible;
+        var entering = EntrancePrepared && IsVisible && !CoveredByPreview;
         base.RevealPreparedEntrance(fade);
         if (entering && fade is not null && !Retiring && !closed && !InteractionActive && !IsMouseOver) motion.Enter();
     }
@@ -317,7 +325,7 @@ internal sealed class CardWindow : OverlayWindow
         var p = e.GetPosition(this); // Keep the drag threshold in window DIPs, independent of the Viewbox size.
         if (Math.Abs(p.X - start.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(p.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance) return;
         down = null; holdTimer.Stop(); surface.ReleaseMouseCapture(); clickTimer.Stop(); Busy = true;
-        try { var result = DragRequested is null ? ShellTransfer.Drag(this, Item) : await DragRequested(this); if (!closed) Report(result); }
+        try { var result = DragRequested is null ? ShellTransfer.Drag(this, Item) : await DragRequested(this); if (!closed && result.Length > 0) Report(result); }
         catch (Exception ex) { if (!closed) Report(T("拖拽未完成：") + ex.Message); }
         finally { Busy = false; if (!closed) DragEnded?.Invoke(); }
     }

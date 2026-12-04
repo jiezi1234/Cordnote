@@ -19,7 +19,7 @@ internal sealed partial class ShelfController
         public PixelPoint Cursor = cursor;
         public int Slot = -1, Page = -1;
         public string? Before;
-        public bool Ending, Committed;
+        public bool Ending, Committed, RevealingCards;
     }
     private ReorderGesture? localReorder;
     private readonly HashSet<CardWindow> previewCards = new();
@@ -27,7 +27,9 @@ internal sealed partial class ShelfController
     {
         var outcome = await BeginLocalReorder(card, Native.Cursor);
         if (outcome == ReorderExit.Export && !disposed && !SessionBlocked) return DragCard(card, null);
-        return outcome == ReorderExit.Committed ? T("已调整晾衣绳顺序，文件保留。") : T("拖拽未完成，原文件和卡片已保留。");
+        if (outcome != ReorderExit.Committed) return T("拖拽未完成，原文件和卡片已保留。");
+        Status?.Invoke(T("已调整晾衣绳顺序，文件保留。"));
+        return "";
     }
     internal Task<ReorderExit> BeginLocalReorder(CardWindow source, PixelPoint cursor, bool pollInput = true)
     {
@@ -126,29 +128,54 @@ internal sealed partial class ShelfController
             {
                 MoveCardBefore(gesture.Source, gesture.Before, false); gesture.Committed = true;
                 page = DragCards.IndexOf(gesture.Source) / DragCapacity;
-                Present(); dropTarget.InvalidatePlacement();
             }
             if (result != ReorderExit.Export && presented)
             {
                 RenderLocalReorder(gesture, gesture.Cursor, true);
-                if (MotionAllowed) await Task.Delay(170);
+                if (dropTarget.PreviewAnimating) await WaitForReorderFrames(gesture, 1, waitForMotion: true);
+                if (localReorder != gesture) return;
+                // Move the real windows underneath the settled preview, keeping the same topmost overlay.
+                if (gesture.Committed) Present();
+                gesture.RevealingCards = true;
+                RevealPreviewCards();
+                // Rendering is raised before a frame is submitted. Keep the preview over the first revealed frame.
+                await WaitForReorderFrames(gesture, 2);
+                if (localReorder != gesture) return;
             }
             CleanupReorder(gesture); gesture.Completion.TrySetResult(result);
         }
         catch (Exception ex) { CleanupReorder(gesture); gesture.Completion.TrySetException(ex); }
     }
+    private async Task WaitForReorderFrames(ReorderGesture gesture, int frames, bool waitForMotion = false)
+    {
+        var rendered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        TimeSpan? last = null;
+        void OnFrame(object? sender, EventArgs e)
+        {
+            if (e is not RenderingEventArgs frame || frame.RenderingTime == last || (waitForMotion && dropTarget.PreviewAnimating)) return;
+            last = frame.RenderingTime;
+            if (--frames == 0) rendered.TrySetResult();
+        }
+        CompositionTarget.Rendering += OnFrame;
+        try { await Task.WhenAny(rendered.Task, gesture.Completion.Task, Task.Delay(350)); }
+        finally { CompositionTarget.Rendering -= OnFrame; }
+    }
+    private void CoverPreviewCard(CardWindow card)
+    {
+        if (previewCards.Add(card)) card.SetPreviewCoverage(true);
+    }
     private void HidePreviewCards()
     {
-        foreach (var card in cards.Where(c => c.IsVisible))
-        {
-            if (previewCards.Add(card) || card.MotionRunning) card.StopMotion();
-            card.Opacity = 0;
-        }
+        foreach (var card in cards.Where(c => c.IsVisible)) CoverPreviewCard(card);
+    }
+    private void RevealPreviewCards()
+    {
+        foreach (var card in previewCards) if (cards.Contains(card)) card.SetPreviewCoverage(false);
+        previewCards.Clear();
     }
     private void RestorePreviewCards()
     {
-        foreach (var card in previewCards) if (cards.Contains(card)) card.Opacity = 1;
-        previewCards.Clear(); dropTarget.ClearPreview();
+        RevealPreviewCards(); dropTarget.ClearPreview();
     }
     private void CleanupReorder(ReorderGesture gesture)
     {

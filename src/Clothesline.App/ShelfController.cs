@@ -75,7 +75,7 @@ internal sealed partial class ShelfController : IDisposable
         if (disposed || MotionAllowed) return;
         hoverPreview.StopMotion(); textHover.StopMotion();
         rope.StopMotion(); foreach (var card in cards) card.StopMotion(); CloseRetiring();
-        if (localReorder is not null) RenderLocalReorder(localReorder, localReorder.Cursor, localReorder.Ending);
+        if (localReorder is { RevealingCards: false } reorder) RenderLocalReorder(reorder, reorder.Cursor, reorder.Ending);
         else if (previewCards.Count > 0) RenderIncomingGap();
     }
     private void SystemMotionChanged(object? sender, PropertyChangedEventArgs e)
@@ -213,6 +213,7 @@ internal sealed partial class ShelfController : IDisposable
         ResetShelfHover();
         var watch = Stopwatch.StartNew();
         var monitor = activeMonitor ?? Native.MonitorAt(Native.Cursor);
+        var cover = localReorder is not null && dropTarget.IsVisible ? dropTarget : null;
         Prepare(monitor);
         rope.ShowEmptyHint = cards.Count == 0;
         var placements = new List<(OverlayWindow Window, PixelRect Bounds)>
@@ -230,13 +231,17 @@ internal sealed partial class ShelfController : IDisposable
             var positions = row.ToDictionary(pair => pair.Card, pair => pair.Rect);
             foreach (var card in cards)
             {
-                if (positions.TryGetValue(card, out var rect)) placements.Add((card, rect));
+                if (positions.TryGetValue(card, out var rect))
+                {
+                    if (cover is not null && localReorder is { RevealingCards: false }) CoverPreviewCard(card);
+                    placements.Add((card, rect));
+                }
                 else card.Dismiss();
             }
             shelfArea = new PixelRect(monitor.WorkArea.X, monitor.WorkArea.Y, monitor.WorkArea.Width,
                 row.Max(pair => pair.Rect.Bottom) - monitor.WorkArea.Y + (int)(14 * scale));
         }
-        ShelfPresentation.Present(placements, monitor, MotionAllowed);
+        ShelfPresentation.Present(placements, monitor, MotionAllowed, cover);
         textHover.Resume(monitor);
         hoverPreview.Resume(monitor);
         presented = true; LastShowMilliseconds = watch.Elapsed.TotalMilliseconds;

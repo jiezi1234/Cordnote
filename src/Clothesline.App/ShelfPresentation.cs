@@ -8,13 +8,17 @@ namespace Clothesline.App;
 
 internal static class ShelfPresentation
 {
-    internal static void Present(IReadOnlyList<(OverlayWindow Window, PixelRect Bounds)> row, MonitorInfo monitor, bool animate)
+    internal static void Present(IReadOnlyList<(OverlayWindow Window, PixelRect Bounds)> row, MonitorInfo monitor, bool animate, OverlayWindow? cover = null)
     {
         try
         {
-            foreach (var (window, bounds) in row) window.PrepareShelfPresentation(bounds, monitor);
+            foreach (var (window, bounds) in row)
+            {
+                window.PrepareShelfPresentation(bounds, monitor, raise: cover is null);
+                if (cover is not null) Native.PutBehind(window, cover);
+            }
             // A single clock gives every entering window exactly the same fade progress.
-            var fade = animate && row.Any(item => item.Window.EntrancePrepared)
+            var fade = animate && row.Any(item => item.Window.EntrancePrepared && !item.Window.CoveredByPreview)
                 ? new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(180)) { FillBehavior = FillBehavior.Stop }.CreateClock()
                 : null;
             foreach (var (window, _) in row) window.RevealPreparedEntrance(fade);

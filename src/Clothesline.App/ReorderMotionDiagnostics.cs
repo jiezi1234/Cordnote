@@ -75,9 +75,23 @@ internal static class ReorderMotionDiagnostics
                 var pixels = new byte[bitmap.PixelWidth * bitmap.PixelHeight * 4]; bitmap.CopyPixels(pixels, bitmap.PixelWidth * 4, 0);
                 Check("preview-snapshots-contain-visible-card-pixels", pixels.Where((_, i) => i % 4 == 3).Count(v => v != 0) > 1000);
                 Capture(target, Path.Combine(output, "internal-gap.png"));
-                shelf.UpdateLocalReorder(gap, false, false, 500);
-                Check("release-commits-once-and-animates-landing", writes == 1 && !gesture.IsCompleted && target.PreviewAnimating);
-                Check("release-completes-and-cleans-preview", await gesture.WaitAsync(TimeSpan.FromSeconds(3)) == ShelfController.ReorderExit.Committed && !shelf.Busy && !target.IsVisible && target.PreviewCount == 0);
+                var handoffRendered = false;
+                void ObserveHandoff(object? sender, EventArgs e)
+                {
+                    if (source.Opacity == 1 && left.Opacity == 1 && target.IsVisible && target.PreviewCount > 0)
+                        handoffRendered = true;
+                }
+                CompositionTarget.Rendering += ObserveHandoff;
+                try
+                {
+                    shelf.UpdateLocalReorder(gap, false, false, 500);
+                    Check("release-commits-once-and-animates-landing", writes == 1 && !gesture.IsCompleted && target.PreviewAnimating);
+                    Check("release-keeps-native-image-and-text-covered-without-moving-windows", source.CoveredByPreview && left.CoveredByPreview && source.Opacity == 0
+                        && left.IsVisible && left.Item.IsText && left.Opacity == 0 && Bounds(source) == sourceBounds && Bounds(left) == leftBounds && target.PlacementCount == placements);
+                    Check("release-completes-and-cleans-preview", await gesture.WaitAsync(TimeSpan.FromSeconds(3)) == ShelfController.ReorderExit.Committed && !shelf.Busy && !target.IsVisible && target.PreviewCount == 0);
+                    Check("native-cards-render-before-preview-is-dismissed", handoffRendered && Bounds(source) != sourceBounds);
+                }
+                finally { CompositionTarget.Rendering -= ObserveHandoff; }
                 Check("committed-order-matches-library-and-visible-cards", shelf.OrderedIds[1] == source.Item.EntryId && shelf.OrderedIds.SequenceEqual(store.Entries(EntryState.Shelf).Select(e => e.Id)) && app.Windows.OfType<CardWindow>().All(c => c.Opacity == 1));
                 var committed = shelf.OrderedIds;
                 gesture = shelf.BeginLocalReorder(source, Grip(source), false); shelf.UpdateLocalReorder(new PixelPoint(sourceBounds.X, gap.Y), true, false, 1000);

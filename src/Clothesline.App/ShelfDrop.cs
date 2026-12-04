@@ -120,7 +120,12 @@ internal sealed partial class ShelfController
         else if (direction != 0 && now - pageEdgeSince >= 650)
         {
             var next = Math.Clamp(page + direction, 0, Math.Max(0, (DragCards.Count - 1) / DragCapacity));
-            if (next != page) { page = next; Present(); dropTarget.InvalidatePlacement(); }
+            if (next != page)
+            {
+                page = next;
+                Present();
+                if (localReorder is null) dropTarget.InvalidatePlacement();
+            }
             pageEdgeSince = now;
         }
     }
