@@ -204,9 +204,9 @@ h2 svg { flex: none; stroke-width: 1.65; }
   .field { gap: 5px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  main[data-reduce-motion=false] [data-library=shelf] { animation: card-arrival 280ms cubic-bezier(.16, 1, .3, 1) backwards; }
-  main[data-reduce-motion=false] [data-library=browser] { animation: card-arrival 240ms 40ms cubic-bezier(.16, 1, .3, 1) backwards; }
-  main[data-reduce-motion=false] .settings-sheet { animation: settings-arrival 200ms 65ms ease-out backwards; }
+  main[data-entering] [data-library=shelf] { animation: card-arrival 280ms cubic-bezier(.16, 1, .3, 1) backwards; }
+  main[data-entering] [data-library=browser] { animation: card-arrival 240ms 40ms cubic-bezier(.16, 1, .3, 1) backwards; }
+  main[data-entering] .settings-sheet { animation: settings-arrival 200ms 65ms ease-out backwards; }
   main[data-reduce-motion=false] button:not([role=switch], :disabled) { transition: translate 120ms ease-out, background-color 120ms ease-out; }
   main[data-reduce-motion=false] button:not([role=switch], :disabled):active { translate: 0 1px; }
 }

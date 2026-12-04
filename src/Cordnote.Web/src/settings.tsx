@@ -43,8 +43,13 @@ function Settings() {
   const [media, setMedia] = useState<MediaSnapshot>({ shelf: [], history: [] });
   const [mediaScope, setMediaScope] = useState<Scope>("shelf");
   const [recording, setRecording] = useState<{ id: string; prompt: string; hint: string } | null>(null);
+  const [entering, setEntering] = useState(true);
   const version = useRef(0);
   const panel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setEntering(false), 700);
+    return () => window.clearTimeout(timer);
+  }, []);
   useEffect(() => {
     function receive(event: MessageEvent<Message>) {
       const message = event.data;
@@ -199,7 +204,8 @@ function Settings() {
       <label id={f.id === "imageFormats" ? f.id + "-label" : undefined} htmlFor={f.id} title={help}>{label(f)}</label>{control}
     </div>;
   }
-  return <main ref={panel} data-reduce-motion={typeof values.motion === "boolean" ? values.motion : undefined}>
+  return <main ref={panel} data-reduce-motion={typeof values.motion === "boolean" ? values.motion : undefined}
+    data-entering={entering && values.motion === false ? "true" : undefined}>
     <span className="sr-only" role="status">{recording?.prompt} {recording?.hint}</span>
     <MediaLibraries media={media} scope={mediaScope} onScopeChange={setMediaScope} lang={config.lang} reduceMotion={values.motion === true}
       send={(scope, id, action) => host?.postMessage({ type: "media", scope, id, action })} />
