@@ -29,6 +29,7 @@ const labels: Record<string, [string, string]> = {
   clipboard: ["收集剪贴板", "Collect clipboard"], popup: ["新项目时展开", "Open on capture"], full: ["全屏时收起", "Hide in full screen"],
   retention: ["保留历史", "Keep history"], storage: ["存储上限", "Storage limit"], capacity: ["晾衣绳容量", "Capacity"],
   shortcutEnabled: ["全局快捷键", "Global shortcuts"], showShortcut: ["展开", "Show"], hideShortcut: ["收起", "Hide"],
+  clearShortcut: ["全部取下／挂回", "Toggle all"],
   shortcutStatus: ["注册状态", "Registration"], login: ["登录时启动", "Start at sign-in"],
   cardSize: ["卡片大小", "Card size"], protection: ["展开保护", "Stay open"], motion: ["减少动画", "Reduce motion"],
   sound: ["提示音", "Capture sound"], language: ["语言", "Language"], imageFormats: ["图片格式支持", "Image formats"],

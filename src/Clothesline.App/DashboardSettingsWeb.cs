@@ -82,7 +82,8 @@ internal sealed partial class Dashboard
         if (library?.Desktop is { } desktop)
         {
             shortcutState = desktop.ShortcutRegistrationFailed ? "failed" : "registered";
-            if (library.Settings.ShowShortcut.Length == 0 && library.Settings.HideShortcut.Length == 0) shortcutState = "off";
+            if (library.Settings.ShowShortcut.Length == 0 && library.Settings.HideShortcut.Length == 0 && library.Settings.ClearShortcut.Length == 0)
+                shortcutState = "off";
         }
         PostSettings(new
         {

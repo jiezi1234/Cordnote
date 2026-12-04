@@ -92,19 +92,23 @@ internal sealed partial class Dashboard
         UpdateCapacity(settings.ShelfCapacityLimit);
         protection.SelectedIndex = Array.IndexOf(protectionDurations, settings.RevealProtectionSeconds);
         language.SelectedValue = settings.Language;
-        shortcutEnabled.IsChecked = settings.ShowShortcut.Length > 0 || settings.HideShortcut.Length > 0;
+        shortcutEnabled.IsChecked = settings.ShowShortcut.Length > 0 || settings.HideShortcut.Length > 0 || settings.ClearShortcut.Length > 0;
         showShortcut.Gesture = shortcutEnabled.IsChecked == true ? settings.ShowShortcut : LibrarySettings.DefaultShowShortcut;
         hideShortcut.Gesture = shortcutEnabled.IsChecked == true ? settings.HideShortcut : LibrarySettings.DefaultHideShortcut;
-        showShortcut.IsEnabled = hideShortcut.IsEnabled = shortcutEnabled.IsChecked == true; login.IsChecked = library.Desktop?.LoginEnabled ?? settings.RunAtLogin; UpdateShortcutHint();
+        clearShortcut.Gesture = shortcutEnabled.IsChecked == true ? settings.ClearShortcut : LibrarySettings.DefaultClearShortcut;
+        showShortcut.IsEnabled = hideShortcut.IsEnabled = clearShortcut.IsEnabled = shortcutEnabled.IsChecked == true;
+        login.IsChecked = library.Desktop?.LoginEnabled ?? settings.RunAtLogin; UpdateShortcutHint();
         fillingSettings = false; savedFingerprint = DraftFingerprint(); UpdateDraftState(); SendSettingsDraft(); SendSettingInfo();
     }
-    private void UpdateShortcutHint() => interactionHint.Text = library?.Desktop?.ShortcutStatus ?? (library is null ? T("诊断模式") : T("显示 {0}；收回 {1}", library.Settings.ShowShortcut, library.Settings.HideShortcut));
+    private void UpdateShortcutHint() => interactionHint.Text = library?.Desktop?.ShortcutStatus ?? (library is null ? T("诊断模式")
+        : T("显示 {0}，收回 {1}，取下或挂回 {2}", library.Settings.ShowShortcut, library.Settings.HideShortcut, library.Settings.ClearShortcut));
     private void SaveSettings()
     {
         if (library is null) return;
         library.ApplySettings(library.Settings with { ScreenshotFolder = screenshot.Text.Trim(), VideoFolder = videoFolder.Text.Trim(), ExtraFolders = extras.Select(e => e.Text.Trim()).Where(p => p.Length > 0).ToArray(), ClipboardEnabled = clipboard.IsChecked == true, Paused = library.Settings.Paused, ShowNew = popup.IsChecked == true, SuppressFullscreen = full.IsChecked == true, ReduceMotion = motion.IsChecked == true,
             ShelfCapacityLimit = DraftCapacityLimit, RetentionDays = new[] { 0, 7, 30 }[Math.Max(0, retention.SelectedIndex)], MaxManagedBytes = new[] { 512L, 1024L, 2048L }[Math.Max(0, storage.SelectedIndex)] * 1024 * 1024,
             ShowShortcut = shortcutEnabled.IsChecked == true ? showShortcut.Gesture : "", HideShortcut = shortcutEnabled.IsChecked == true ? hideShortcut.Gesture : "", RunAtLogin = login.IsChecked == true,
+            ClearShortcut = shortcutEnabled.IsChecked == true ? clearShortcut.Gesture : "",
             CardSizePercent = DraftCardSize, RevealProtectionSeconds = protection.SelectedIndex >= 0 ? protectionDurations[protection.SelectedIndex] : Clothesline.Core.RevealGate.DefaultProtectionSeconds,
             CaptureSound = sound.IsChecked == true, Language = language.SelectedValue as string ?? "zh-CN" });
         FillSettings();
@@ -121,7 +125,7 @@ internal sealed partial class Dashboard
         screenshot.Text, Video = videoFolder.Text, Extras = extras.Select(e => e.Text).ToArray(),
         Clipboard = clipboard.IsChecked, Popup = popup.IsChecked, Full = full.IsChecked, Motion = motion.IsChecked,
         Retention = retention.SelectedIndex, Storage = storage.SelectedIndex, Capacity = DraftCapacityLimit,
-        ShortcutEnabled = shortcutEnabled.IsChecked, Show = showShortcut.Gesture, Hide = hideShortcut.Gesture, Login = login.IsChecked,
+        ShortcutEnabled = shortcutEnabled.IsChecked, Show = showShortcut.Gesture, Hide = hideShortcut.Gesture, Clear = clearShortcut.Gesture, Login = login.IsChecked,
         Size = cardSize.SelectedIndex, Protection = protection.SelectedIndex, Sound = sound.IsChecked, Language = language.SelectedValue
     });
     private void AttachDraftTracking()
@@ -129,6 +133,7 @@ internal sealed partial class Dashboard
         foreach (var text in new[] { screenshot, videoFolder }.Concat(extras)) text.TextChanged += (_, _) => UpdateDraftState();
         showShortcut.GestureChanged += UpdateDraftState;
         hideShortcut.GestureChanged += UpdateDraftState;
+        clearShortcut.GestureChanged += UpdateDraftState;
         foreach (var check in new[] { clipboard, popup, full, motion, shortcutEnabled, login, sound }) { check.Checked += (_, _) => UpdateDraftState(); check.Unchecked += (_, _) => UpdateDraftState(); }
         foreach (var choice in new[] { retention, storage, protection, language }) choice.SelectionChanged += (_, _) => UpdateDraftState();
         capacity.SelectionChanged += (_, _) => UpdateCapacityDraft();

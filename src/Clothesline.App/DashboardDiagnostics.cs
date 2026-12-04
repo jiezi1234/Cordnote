@@ -60,7 +60,8 @@ internal static class DashboardDiagnostics
                     await Web($"var el = document.getElementById('{id}'); el.value = '{index}'; el.dispatchEvent(new Event('change', {{ bubbles: true }}))");
                     await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ApplicationIdle);
                 }
-                Check("coss-settings-share-one-page", await Web("document.querySelectorAll('.settings-sheet section[data-slot=card]').length === 4 && document.querySelectorAll('[role=switch]').length === 7 && document.querySelectorAll('select').length === 6 && document.querySelectorAll('#sources input').length === 5 && !!document.querySelector('#history-search') && document.querySelectorAll('button.shortcut-recorder').length === 2") == "true");
+                Check("coss-settings-share-one-page", await Web("document.querySelectorAll('.settings-sheet section[data-slot=card]').length === 4 && document.querySelectorAll('[role=switch]').length === 7 && document.querySelectorAll('select').length === 6 && document.querySelectorAll('#sources input').length === 5 && !!document.querySelector('#history-search') && document.querySelectorAll('button.shortcut-recorder').length === 3") == "true");
+                Check("clear-shortcut-shows-default-in-settings", await Web($"document.querySelector('#clearShortcut.shortcut-recorder')?.textContent.includes('{LibrarySettings.DefaultClearShortcut}')") == "true");
                 Check("format-detection-is-in-settings-and-closed-by-default", await Web("!!document.querySelector('#appearance #imageFormats') && !document.querySelector('[data-image-format-popup]')") == "true"
                     && !UiAccessibility.Descendants(dashboard).OfType<TextBlock>().Any(text => text.IsVisible && AutomationProperties.GetName(text) == T("图片格式检测结果")));
                 await Web("document.getElementById('imageFormats').click()");
@@ -299,6 +300,12 @@ internal static class DashboardDiagnostics
                 await WaitForWeb("document.getElementById('showShortcut').textContent.includes('Ctrl+Up')");
                 Click("保存设置"); Check("failed-save-keeps-draft-and-persisted-settings", dashboard.HasUnsavedChanges && show.Gesture == hide.Gesture && runtime.Store.LoadSettings().ShowShortcut == "Ctrl+Down");
                 Click("撤销更改"); Check("discard-restores-persisted-shortcuts", !dashboard.HasUnsavedChanges && show.Gesture == "Ctrl+Down" && hide.Gesture == "Ctrl+Up");
+                Check("clear-shortcut-recording-starts-inline", await StartRecorder("clearShortcut"));
+                await TypeShortcut("clearShortcut", "key:'J', ctrlKey:true, altKey:true");
+                Check("clear-shortcut-uses-shortcut-draft", await WaitForWeb("document.getElementById('clearShortcut').textContent.includes('Ctrl+Alt+J')")
+                    && dashboard.HasUnsavedChanges && runtime.Store.LoadSettings().ClearShortcut == LibrarySettings.DefaultClearShortcut);
+                Click("保存设置");
+                Check("clear-shortcut-saves-with-other-settings", !dashboard.HasUnsavedChanges && runtime.Store.LoadSettings().ClearShortcut == "Ctrl+Alt+J");
                 Capture(dashboard, Path.Combine(directory, "dashboard-shortcuts.png"));
                 dashboard.ShowSources(); dashboard.UpdateLayout(); Capture(dashboard, Path.Combine(directory, "dashboard-sources.png"));
                 dashboard.ShowAppearance(); dashboard.UpdateLayout();

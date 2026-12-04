@@ -46,7 +46,7 @@ internal sealed partial class Dashboard : Window
     private readonly ListBox history = new(), historyText = new(), shelfList = new();
     private readonly TextBlock status = new(), settingsStatus = new();
     private readonly TextBox screenshot = new(), videoFolder = new(), historySearch = new();
-    private readonly ShortcutSettingButton showShortcut = new(), hideShortcut = new();
+    private readonly ShortcutSettingButton showShortcut = new(), hideShortcut = new(), clearShortcut = new();
     private readonly TextBox[] extras = [new(), new(), new()];
     private readonly CheckBox clipboard = new() { Content = T("收集剪贴板图片和文字（默认开启）") };
     private readonly CheckBox popup = new() { Content = T("新项目加入时短暂展开") };

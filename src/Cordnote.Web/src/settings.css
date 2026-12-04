@@ -161,6 +161,8 @@ h2 svg { flex: none; stroke-width: 1.65; }
 .field-switch [role=switch] { --thumb-size: 16px; }
 .field-switch [role=switch][data-unchecked] { background-color: var(--switch-track); }
 .field-folder, .field-text, .field-choice, .field-shortcut { display: grid; grid-template-columns: 42% minmax(0, 1fr); }
+.field-shortcut[data-field="clearShortcut"] { grid-template-columns: auto minmax(0, 1fr); }
+.field-shortcut[data-field="clearShortcut"] label { white-space: nowrap; }
 .field .shortcut-recorder { width: 100%; min-width: 0; height: 24px; justify-content: space-between; padding-inline: 7px; border-radius: 5px; font-size: 12px; }
 .shortcut-recorder span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .shortcut-recorder[aria-pressed=true] { border-color: var(--color-ring); background: var(--color-accent); }

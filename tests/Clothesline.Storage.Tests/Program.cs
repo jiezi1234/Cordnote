@@ -102,6 +102,29 @@ using (var engine = new CollectionEngine(store, path => Convert.ToHexString(SHA2
     await engine.ImportExternal(Make("manual-import.png", "manual-event-test"));
     Check(captureEvents == 102, "original snapshot and manual import are silent");
 }
+using (var store = new LibraryStore(Path.Combine(root, "batch-restore")))
+{
+    var oldHistory = store.Add(Make("batch-older.png"), Ownership.External, "test", "old", now - 1, 6, EntryState.History);
+    var image = store.Add(Make("batch-restore.png"), Ownership.External, "test", "photo", now, 6);
+    var note = store.Add(Make("batch-restore.txt"), Ownership.External, "test", "note", now + 1, 6);
+    var video = store.Add(Make("batch-restore.mp4"), Ownership.External, "test", "video", now + 2, 6);
+    Check(store.MoveShelfItems([image.Id], video.Id), "batch restore fixture has custom shelf order");
+    var originalOrder = store.Entries(EntryState.Shelf).Select(entry => entry.Id).ToArray();
+    var ids = store.ArchiveShelf(now + 10);
+    Check(ids.SequenceEqual(originalOrder) && store.Entries(EntryState.Shelf).Count == 0, "archive captures exactly the current ordered shelf");
+    Check(store.RestoreShelfBatch(ids, now + 10, 6) == (3, 0)
+        && store.Entries(EntryState.Shelf).Select(entry => entry.Id).SequenceEqual(originalOrder)
+        && store.Find(oldHistory.Id)?.State == EntryState.History
+        && store.Find(image.Id)?.AddedAt == image.AddedAt, "batch restores only the recorded items and retains their order and arrival times");
+    ids = store.ArchiveShelf(now + 20);
+    Check(store.RestoreShelfBatch(ids, now + 10, 6) == (0, 3), "a newer archive cannot be restored by an older batch");
+    var newcomer = store.Add(Make("batch-new-capture.png"), Ownership.External, "test", "new", now + 30, 4);
+    File.Delete(note.Path);
+    Check(store.RestoreShelfBatch(ids, now + 20, 4) == (1, 2)
+        && store.Entries(EntryState.Shelf).Select(entry => entry.Id).ToHashSet().SetEquals([newcomer.Id, image.Id])
+        && store.Find(video.Id)?.State == EntryState.History && store.Find(note.Id)?.State == EntryState.History,
+        "batch restore leaves missing files and overflow in history without taking down new captures");
+}
 using (var store = new LibraryStore(Path.Combine(root, "editor-library")))
 {
     var paths = Enumerable.Range(0, 3).Select(i => Make($"batch-{i}.png")).ToArray();
@@ -142,12 +165,14 @@ using (var engine = new CollectionEngine(store, _ => "fixture", () => 25))
     var full = false; try { await engine.PreserveOriginal([4, 5], "quota", 3); } catch (IOException) { full = true; }
     Check(full && store.Entries().Count(e => e.Source == LibraryStore.OriginalSource) == 1, "original snapshots share managed quota and rejection adds no orphan record");
     Check(!await engine.ImportClipboard([8, 9], "clip-budget", 4), "clipboard quota includes retained originals");
-    store.SaveSettings(new LibrarySettings { ShowShortcut = "Ctrl+Shift+F8", HideShortcut = "Ctrl+Up", RunAtLogin = true });
+    store.SaveSettings(new LibrarySettings { ShowShortcut = "Ctrl+Shift+F8", HideShortcut = "Ctrl+Up", ClearShortcut = "Ctrl+Alt+J", RunAtLogin = true });
 }
 using (var store = new LibraryStore(versions))
 {
     Check(store.OriginalFor(firstCopyId)!.Id == originalId && store.OriginalFor(secondCopyId)!.Id == originalId, "original lineage survives restart");
-    Check(store.LoadSettings().ShowShortcut == "Ctrl+Shift+F8" && store.LoadSettings().HideShortcut == "Ctrl+Up" && store.LoadSettings().RunAtLogin, "both desktop shortcuts survive restart");
+    var shortcuts = store.LoadSettings();
+    Check(shortcuts.ShowShortcut == "Ctrl+Shift+F8" && shortcuts.HideShortcut == "Ctrl+Up"
+        && shortcuts.ClearShortcut == "Ctrl+Alt+J" && shortcuts.RunAtLogin, "desktop shortcuts survive restart");
     store.ForgetExternalOrMissing(firstCopyId, now + 25 * day);
     Check(store.HasOriginalDependents(originalId), "removing one sibling retains original for remaining sibling");
     store.Archive(secondCopyId, now - 8 * day);
@@ -158,12 +183,14 @@ using (var store = new LibraryStore(versions))
     Check(calls == 1 && store.Find(originalId)!.Error.Length > 0 && File.Exists(originalPath), "original recycle failure preserves file and record");
     Check(store.Recycle(originalId, p => { File.Move(p, p + ".test-recycled"); return true; }) && store.Find(originalId) is null, "unreferenced original can be explicitly recycled");
 }
-foreach (var (name, json, show, hide) in new[]
+foreach (var (name, json, show, hide, clear) in new[]
 {
-    ("legacy-default", "{\"Shortcut\":\" alt + ctrl + t \",\"Capacity\":25}", "Ctrl+Down", "Ctrl+Up"),
-    ("legacy-disabled", "{\"Shortcut\":\"\",\"Capacity\":25}", "", ""),
-    ("legacy-custom", "{\"Shortcut\":\"Ctrl+Shift+F8\",\"Capacity\":25}", "Ctrl+Shift+F8", "Ctrl+Up"),
-    ("new-fields-win", "{\"Shortcut\":\"Ctrl+Alt+T\",\"ShowShortcut\":\"\",\"HideShortcut\":\"Alt+Up\",\"Capacity\":25}", "", "Alt+Up")
+    ("legacy-default", "{\"Shortcut\":\" alt + ctrl + t \",\"Capacity\":25}", "Ctrl+Down", "Ctrl+Up", LibrarySettings.DefaultClearShortcut),
+    ("legacy-disabled", "{\"Shortcut\":\"\",\"Capacity\":25}", "", "", ""),
+    ("legacy-custom", "{\"Shortcut\":\"Ctrl+Shift+F8\",\"Capacity\":25}", "Ctrl+Shift+F8", "Ctrl+Up", LibrarySettings.DefaultClearShortcut),
+    ("new-fields-win", "{\"Shortcut\":\"Ctrl+Alt+T\",\"ShowShortcut\":\"\",\"HideShortcut\":\"Alt+Up\",\"Capacity\":25}", "", "Alt+Up", LibrarySettings.DefaultClearShortcut),
+    ("default-clear-conflicts", "{\"ShowShortcut\":\"alt + ctrl + k\",\"HideShortcut\":\"Ctrl+Up\",\"Capacity\":25}", "alt + ctrl + k", "Ctrl+Up", ""),
+    ("explicit-clear-disabled", "{\"ShowShortcut\":\"Ctrl+Down\",\"HideShortcut\":\"Ctrl+Up\",\"ClearShortcut\":\"\",\"Capacity\":25}", "Ctrl+Down", "Ctrl+Up", "")
 })
 {
     var folder = Path.Combine(root, name);
@@ -176,12 +203,18 @@ foreach (var (name, json, show, hide) in new[]
     using (var store = new LibraryStore(folder))
     {
         var settings = store.LoadSettings();
-        Check(settings.ShowShortcut == show && settings.HideShortcut == hide && settings.Capacity == 25, "shortcut migration: " + name);
+        Check(settings.ShowShortcut == show && settings.HideShortcut == hide && settings.ClearShortcut == clear && settings.Capacity == 25, "shortcut migration: " + name);
         store.SaveSettings(settings);
         var duplicate = false; try { store.SaveSettings(settings with { ShowShortcut = "Ctrl+Up", HideShortcut = "Ctrl+↑" }); } catch (ArgumentException) { duplicate = true; }
         Check(duplicate && System.Text.Json.JsonSerializer.Serialize(store.LoadSettings()) == System.Text.Json.JsonSerializer.Serialize(settings), "duplicate gestures cannot overwrite persisted settings: " + name);
+        var duplicateClear = false; try { store.SaveSettings(settings with { ShowShortcut = "Ctrl+Down", HideShortcut = "Ctrl+Up", ClearShortcut = "ctrl+↑" }); } catch (ArgumentException) { duplicateClear = true; }
+        Check(duplicateClear && store.LoadSettings().ClearShortcut == clear, "duplicate clear gesture preserves the stored shortcut: " + name);
     }
-    using (var store = new LibraryStore(folder)) Check(store.LoadSettings().ShowShortcut == show && store.LoadSettings().HideShortcut == hide, "migrated shortcuts survive reopen: " + name);
+    using (var store = new LibraryStore(folder))
+    {
+        var settings = store.LoadSettings();
+        Check(settings.ShowShortcut == show && settings.HideShortcut == hide && settings.ClearShortcut == clear, "migrated shortcuts survive reopen: " + name);
+    }
     using (var db = new SqliteConnection($"Data Source={Path.Combine(folder, "library.db")};Pooling=False"))
     {
         db.Open(); using var command = db.CreateCommand(); command.CommandText = "SELECT Json FROM Settings WHERE Id=1";

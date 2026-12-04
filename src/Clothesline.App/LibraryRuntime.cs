@@ -32,6 +32,7 @@ internal sealed partial class LibraryRuntime : IDisposable
     private bool revealPending;
     private bool disposed;
     private int fileOperation;
+    private (string[] Ids, long ArchivedAt)? shortcutArchive;
     private readonly CaptureSoundGate soundGate = new();
     private readonly HashSet<Window> workspaces = new();
     private readonly HashSet<string> videoLoads = new();
@@ -118,8 +119,8 @@ internal sealed partial class LibraryRuntime : IDisposable
         if (fileOperation > 0) throw new InvalidOperationException(T("文件操作进行中，请稍后再保存设置。"));
         if (shelf.Busy && settings.CardSizePercent != Settings.CardSizePercent) throw new InvalidOperationException(T("图片交互进行中，请稍后再更改卡片大小。"));
         if (shelf.Busy && settings.ShelfCapacityLimit != Settings.ShelfCapacityLimit) throw new InvalidOperationException(T("图片交互进行中，请稍后再更改晾衣绳容量。"));
-        var gestures = ShortcutGesture.ParsePair(settings.ShowShortcut, settings.HideShortcut);
-        settings = settings with { Capacity = 0, ShowShortcut = gestures.Show.Display, HideShortcut = gestures.Hide.Display };
+        var gestures = ShortcutGesture.ParseShelfShortcuts(settings.ShowShortcut, settings.HideShortcut, settings.ClearShortcut);
+        settings = settings with { Capacity = 0, ShowShortcut = gestures.Show.Display, HideShortcut = gestures.Hide.Display, ClearShortcut = gestures.Clear.Display };
         LibraryStore.ValidateSettings(settings);
         var all = new[] { settings.ScreenshotFolder, settings.VideoFolder }.Concat(settings.ExtraFolders).Where(p => !string.IsNullOrWhiteSpace(p)).Select(Path.GetFullPath);
         foreach (var folder in all)
@@ -252,6 +253,29 @@ internal sealed partial class LibraryRuntime : IDisposable
         var ids = anchor is null && scope == ArchiveScope.All ? ordered : BatchSelection.Select(ordered, anchor ?? "", scope);
         var count = Store.ArchiveMany(ids, Now);
         Report(T("已取下 {0} 个项目到本地历史，原文件保留。", count)); ScheduleRefresh(false);
+    }
+    public void ToggleShelfArchive()
+    {
+        if (shortcutArchive is { } batch)
+        {
+            var (restored, skipped) = Store.RestoreShelfBatch(batch.Ids, batch.ArchivedAt, Capacity);
+            shortcutArchive = null;
+            Report(skipped == 0
+                ? T("已重新挂上 {0} 个项目。", restored)
+                : T("已重新挂上 {0} 个项目，有 {1} 个项目无法挂回。", restored, skipped));
+            ScheduleRefresh(restored > 0);
+            return;
+        }
+        var now = Now;
+        var ids = Store.ArchiveShelf(now);
+        if (ids.Length == 0)
+        {
+            Report(T("晾衣绳上没有可取下的项目。"));
+            return;
+        }
+        shortcutArchive = (ids, now);
+        Report(T("已取下 {0} 个项目。再次按快捷键可挂回这批项目。", ids.Length));
+        ScheduleRefresh(false);
     }
     internal IDisposable AcquireLease(string path)
     {

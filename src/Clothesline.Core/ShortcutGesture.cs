@@ -8,6 +8,16 @@ public sealed record ShortcutGesture(uint Modifiers, uint Key, string Display)
         if (first.Key != 0 && first.Display == second.Display) throw new ArgumentException(T("显示和收回不能使用相同的快捷键。"));
         return (first, second);
     }
+
+    public static (ShortcutGesture Show, ShortcutGesture Hide, ShortcutGesture Clear) ParseShelfShortcuts(string show, string hide, string clear)
+    {
+        var pair = ParsePair(show, hide);
+        var remove = Parse(clear);
+        if (remove.Key != 0 && (remove.Display == pair.Show.Display || remove.Display == pair.Hide.Display))
+            throw new ArgumentException(T("清空晾衣绳不能与显示或收回使用相同的快捷键。"));
+        return (pair.Show, pair.Hide, remove);
+    }
+
     public static ShortcutGesture Parse(string text)
     {
         if (string.IsNullOrWhiteSpace(text)) return new(0, 0, "");

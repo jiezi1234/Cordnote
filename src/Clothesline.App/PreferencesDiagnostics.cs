@@ -41,7 +41,7 @@ internal static class PreferencesDiagnostics
                 active.Dispose(); keys.Remove(active); keys[0].Dispose(); keys.RemoveAt(0);
                 using var shelf = new ShelfController(); shelf.SuppressFullscreen = false;
                 var showCalls = 0; var hideCalls = 0;
-                using var pair = new ShelfHotKeys(() => { showCalls++; shelf.Show(); }, () => { hideCalls++; shelf.HideFromShortcut(); }, originalKey, originalHide);
+                using var pair = new ShelfHotKeys(() => { showCalls++; shelf.Show(); }, () => { hideCalls++; shelf.HideFromShortcut(); }, () => { }, originalKey, originalHide, "");
                 Check("both-shortcuts-register", pair.ShowRegistered && pair.HideRegistered);
                 string? recorded = null;
                 pair.RecordGesture = gesture => { recorded = gesture; return true; };
@@ -56,13 +56,13 @@ internal static class PreferencesDiagnostics
                 Check("show-shortcut-respects-locked-session", !shelf.Visible);
                 shelf.HandleSession(Microsoft.Win32.SessionSwitchReason.SessionUnlock);
                 var secondConflict = false;
-                try { using var pending = pair.Prepare(candidateKey, candidateHide); } catch (InvalidOperationException) { secondConflict = true; }
+                try { using var pending = pair.Prepare(candidateKey, candidateHide, ""); } catch (InvalidOperationException) { secondConflict = true; }
                 Check("second-shortcut-conflict-keeps-both-old-registrations", secondConflict && pair.ShowRegistered && pair.HideRegistered && pair.ShowGesture == originalKey && pair.HideGesture == originalHide);
                 using (var probe = new HotKey(() => { }, candidateKey)) Check("second-conflict-releases-first-prepared-key", probe.Registered);
                 keys[0].Dispose(); keys.Clear();
                 var registration = new FakeLogin();
                 var preferences = new DesktopPreferences(pair, registration, () => "\"C:\\Cordnote Test\\Cordnote.exe\" --startup");
-                var settings = new LibrarySettings { ClipboardEnabled = false, ShowShortcut = candidateKey, HideShortcut = candidateHide, RunAtLogin = true };
+                var settings = new LibrarySettings { ClipboardEnabled = false, ShowShortcut = candidateKey, HideShortcut = candidateHide, ClearShortcut = "", RunAtLogin = true };
                 var persistenceFailed = false;
                 try { preferences.Apply(settings, _ => throw new IOException("fixture database error")); } catch (IOException) { persistenceFailed = true; }
                 Check("database-failure-rolls-back-startup-and-both-hotkeys", persistenceFailed && registration.Value is null && pair.ShowGesture == originalKey && pair.HideGesture == originalHide && pair.Registered);
@@ -83,7 +83,7 @@ internal static class PreferencesDiagnostics
                 preferences.Apply(settings with { ShowShortcut = "", HideShortcut = "", RunAtLogin = false }, _ => { });
                 Check("disable-releases-both-hotkeys-and-login-entry", !pair.Registered && pair.ShowGesture.Length == 0 && pair.HideGesture.Length == 0 && registration.Value is null);
                 using (var occupied = new HotKey(() => { }, candidateHide))
-                using (var partial = new ShelfHotKeys(() => { }, () => { }, candidateKey, candidateHide))
+                using (var partial = new ShelfHotKeys(() => { }, () => { }, () => { }, candidateKey, candidateHide, ""))
                 {
                     Check("startup-conflict-keeps-available-action-working", partial.ShowRegistered && !partial.HideRegistered && !partial.Retry());
                     occupied.Dispose(); Check("retry-recovers-only-missing-registration", partial.Retry() && partial.ShowRegistered && partial.HideRegistered);
@@ -111,6 +111,26 @@ internal static class PreferencesDiagnostics
                 Check("real-login-registration-untouched-by-diagnostics", actual.Read() == before);
                 using var runtime = new LibraryRuntime(shelf, Path.Combine(directory, "settings-" + Guid.NewGuid().ToString("N")));
                 runtime.ApplySettings(runtime.Settings with { ClipboardEnabled = false });
+                var fixtures = Directory.CreateDirectory(Path.Combine(directory, Guid.NewGuid().ToString("N")));
+                var entries = new[] { "image.png", "note.txt", "recording.mp4" }.Select(name =>
+                {
+                    var path = Path.Combine(fixtures.FullName, name);
+                    File.WriteAllText(path, name);
+                    return runtime.Store.Add(path, Ownership.External, "Fixture", name, LibraryRuntime.Now, 25);
+                }).ToArray();
+                using (var clearKeys = new ShelfHotKeys(() => { }, () => { }, runtime.ToggleShelfArchive, "", "", originalKey))
+                {
+                    Check("clear-shortcut-registers-independently", clearKeys.ClearRegistered && !clearKeys.ShowRegistered && !clearKeys.HideRegistered);
+                    clearKeys.Dispatch(originalKey);
+                    Check("clear-shortcut-archives-images-text-and-video-and-keeps-files",
+                        runtime.Store.Entries(EntryState.Shelf).Count == 0
+                        && entries.All(entry => runtime.Store.Find(entry.Id)?.State == EntryState.History && File.Exists(entry.Path)));
+                    clearKeys.Dispatch(originalKey);
+                    Check("same-shortcut-restores-the-last-batch",
+                        runtime.Store.Entries(EntryState.Shelf).Select(entry => entry.Id).ToHashSet().SetEquals(entries.Select(entry => entry.Id)));
+                    clearKeys.Dispatch(originalKey);
+                    Check("shortcut-can-take-the-restored-batch-down-again", runtime.Store.Entries(EntryState.Shelf).Count == 0);
+                }
                 var dashboard = new Dashboard(shelf, true, () => { }, runtime) { Exiting = true };
                 dashboard.ShowDesktopSettings(); dashboard.UpdateLayout(); Render((FrameworkElement)dashboard.Content, Path.Combine(directory, "preferences.png")); dashboard.Close();
             }

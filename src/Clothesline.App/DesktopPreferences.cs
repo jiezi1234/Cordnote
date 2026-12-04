@@ -63,15 +63,18 @@ internal sealed class LoginRegistration : ILoginRegistration
 internal sealed class DesktopPreferences(ShelfHotKeys shortcut, ILoginRegistration login, Func<string> launchCommand)
 {
     private static string Status(string gesture, bool registered) => gesture.Length == 0 ? T("快捷键已关闭") : registered ? gesture : gesture + T("（注册失败，可换组合或重试）");
-    public bool ShortcutRegistrationFailed => (shortcut.ShowGesture.Length > 0 && !shortcut.ShowRegistered) || (shortcut.HideGesture.Length > 0 && !shortcut.HideRegistered);
-    public string ShortcutStatus => T("显示 {0}；收回 {1}", Status(shortcut.ShowGesture, shortcut.ShowRegistered), Status(shortcut.HideGesture, shortcut.HideRegistered));
+    public bool ShortcutRegistrationFailed => (shortcut.ShowGesture.Length > 0 && !shortcut.ShowRegistered)
+        || (shortcut.HideGesture.Length > 0 && !shortcut.HideRegistered)
+        || (shortcut.ClearGesture.Length > 0 && !shortcut.ClearRegistered);
+    public string ShortcutStatus => T("显示 {0}，收回 {1}，取下或挂回 {2}", Status(shortcut.ShowGesture, shortcut.ShowRegistered),
+        Status(shortcut.HideGesture, shortcut.HideRegistered), Status(shortcut.ClearGesture, shortcut.ClearRegistered));
     public bool LoginEnabled => login.Read() is not null;
     internal void SetShortcutRecorder(Func<string, bool>? recorder) => shortcut.RecordGesture = recorder;
     public void RetryShortcut() { if (!shortcut.Retry()) throw new InvalidOperationException(T("快捷键仍被占用或不可用，请使用其他组合。")); }
     public void Apply(LibrarySettings settings, Action<LibrarySettings> persist)
     {
         LibraryStore.ValidateSettings(settings);
-        using var prepared = shortcut.Prepare(settings.ShowShortcut, settings.HideShortcut);
+        using var prepared = shortcut.Prepare(settings.ShowShortcut, settings.HideShortcut, settings.ClearShortcut);
         var oldCommand = login.Read(); var desired = settings.RunAtLogin ? launchCommand() : null;
         var changed = !string.Equals(oldCommand, desired, StringComparison.Ordinal);
         try

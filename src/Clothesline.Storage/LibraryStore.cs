@@ -24,9 +24,10 @@ public sealed record LibrarySettings
     public int ShelfCapacityLimit { get; init; }
     public int RetentionDays { get; init; }
     public long MaxManagedBytes { get; init; } = 512L * 1024 * 1024;
-    public const string DefaultShowShortcut = "Ctrl+Down", DefaultHideShortcut = "Ctrl+Up";
+    public const string DefaultShowShortcut = "Ctrl+Down", DefaultHideShortcut = "Ctrl+Up", DefaultClearShortcut = "Ctrl+Alt+K";
     public string ShowShortcut { get; init; } = DefaultShowShortcut;
     public string HideShortcut { get; init; } = DefaultHideShortcut;
+    public string ClearShortcut { get; init; } = DefaultClearShortcut;
     public bool RunAtLogin { get; init; }
     public int CardSizePercent { get; init; } = 100;
     public int RevealProtectionSeconds { get; init; } = Clothesline.Core.RevealGate.DefaultProtectionSeconds;
@@ -127,6 +128,12 @@ public sealed partial class LibraryStore : IDisposable
                 if (gesture.Length == 0) settings = settings with { ShowShortcut = "", HideShortcut = "" };
                 else if (gesture != "Ctrl+Alt+T") settings = settings with { ShowShortcut = gesture };
             }
+            if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty(nameof(LibrarySettings.ClearShortcut), out _))
+            {
+                var pair = Clothesline.Core.ShortcutGesture.ParsePair(settings.ShowShortcut, settings.HideShortcut);
+                if ((pair.Show.Key == 0 && pair.Hide.Key == 0) || pair.Show.Display == settings.ClearShortcut || pair.Hide.Display == settings.ClearShortcut)
+                    settings = settings with { ClearShortcut = "" };
+            }
             return settings with { Language = Clothesline.Core.UiText.NormalizeLanguage(settings.Language) };
         }
     }
@@ -153,7 +160,7 @@ public sealed partial class LibraryStore : IDisposable
             || settings.CardSizePercent is not (80 or 100 or 120) || !Clothesline.Core.RevealGate.ProtectionSecondsOptions.Contains(settings.RevealProtectionSeconds)
             || !Clothesline.Core.UiText.IsSupported(settings.Language))
             throw new ArgumentException(T("设置值超出支持范围。"));
-        Clothesline.Core.ShortcutGesture.ParsePair(settings.ShowShortcut, settings.HideShortcut);
+        Clothesline.Core.ShortcutGesture.ParseShelfShortcuts(settings.ShowShortcut, settings.HideShortcut, settings.ClearShortcut);
     }
     public IReadOnlyList<LibraryEntry> Entries(EntryState? state = null)
     {
@@ -245,6 +252,50 @@ public sealed partial class LibraryStore : IDisposable
             using var transaction = db.BeginTransaction(); var changed = 0;
             foreach (var id in ids.Distinct()) changed += Execute("UPDATE Items SET State=1,ArchivedAt=$time WHERE Id=$id AND State=0", "$id", id, "$time", now);
             transaction.Commit(); return changed;
+        }
+    }
+    public string[] ArchiveShelf(long now)
+    {
+        lock (gate)
+        {
+            var ids = Entries(EntryState.Shelf).Select(entry => entry.Id).ToArray();
+            if (ids.Length > 0) ArchiveMany(ids, now);
+            return ids;
+        }
+    }
+    public (int Restored, int Skipped) RestoreShelfBatch(IReadOnlyList<string> ids, long archivedAt, int capacity)
+    {
+        lock (gate)
+        {
+            var shelf = Entries(EntryState.Shelf);
+            var typeCapacity = Clothesline.Core.ShelfZones.TypeCapacity(Math.Clamp(capacity, 1, 100));
+            var textCount = shelf.Count(entry => Clothesline.Core.MediaFiles.IsText(entry.Path));
+            var mediaCount = shelf.Count - textCount;
+            var restored = 0;
+            var skipped = 0;
+            using var transaction = db.BeginTransaction();
+            foreach (var id in ids)
+            {
+                var entry = Find(id);
+                if (entry?.State == EntryState.Shelf) continue;
+                if (entry is null || entry.State != EntryState.History || entry.ArchivedAt != archivedAt || !File.Exists(entry.Path))
+                {
+                    skipped++;
+                    continue;
+                }
+                var isText = Clothesline.Core.MediaFiles.IsText(entry.Path);
+                if ((isText ? textCount : mediaCount) >= typeCapacity)
+                {
+                    skipped++;
+                    continue;
+                }
+                // Restoring a batch keeps its arrival times and any stored display order.
+                Execute("UPDATE Items SET State=0,ArchivedAt=NULL,Missing=0,Error='' WHERE Id=$id", "$id", id);
+                if (isText) textCount++; else mediaCount++;
+                restored++;
+            }
+            transaction.Commit();
+            return (restored, skipped);
         }
     }
     public bool Restore(string id, int capacity, long now)
