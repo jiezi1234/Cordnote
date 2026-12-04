@@ -19,6 +19,8 @@ internal sealed partial class ShelfController
     private double dropScale = 1;
     private nint dropMonitor;
     private int hoverSlot = -1, hoverPage = -1;
+    private bool presentPending;
+    private PixelPoint lastFeedbackCursor;
     public Action<string, string?>? ReorderRequested { get; set; }
     public Func<string[], string?, Task>? IncomingDropRequested { get; set; }
     internal string[] OrderedIds => cards.Select(c => c.Item.EntryId ?? c.Item.Path).ToArray();
@@ -58,15 +60,15 @@ internal sealed partial class ShelfController
         if (localReorder is not null) return;
         if (!leftDown) { suppressDropUntilRelease = false; HideDropTarget(); return; }
         if (Native.GetAsyncKeyState(0x1B) < 0) suppressDropUntilRelease = true;
-        if (textHover.IsEditing || textHover.Contains(cursor) || hoverPreview.IsEditing || hoverPreview.Contains(cursor) || suppressDropUntilRelease || importingDrop || SessionBlocked || (SuppressFullscreen && Native.IsFullscreen(monitor))) { HideDropTarget(); return; }
+        if (textHover.IsEditing || textHover.Contains(cursor) || hoverPreview.IsEditing || hoverPreview.Contains(cursor) || suppressDropUntilRelease || importingDrop || SessionBlocked || (SuppressFullscreen && Native.IsFullscreen(monitor))) { HideDropTarget(true); return; }
         // Do not show a target for a click, long press or menu on one of our cards.
-        if (draggedCard is null && cards.Any(c => c.InteractionActive)) { HideDropTarget(); return; }
+        if (draggedCard is null && cards.Any(c => c.InteractionActive)) { HideDropTarget(true); return; }
         if (IncomingDropRequested is null && draggedCard is null) return;
         var dpi = dropMonitor == monitor.Handle ? dropScale : Math.Max(1, Native.GetDpiForWindow(new System.Windows.Interop.WindowInteropHelper(rope).EnsureHandle()) / 96.0);
         var near = ShelfDropGeometry.Activation(monitor.Bounds, monitor.WorkArea, dpi).Contains(cursor)
             || (presented && activeMonitor?.Handle == monitor.Handle && shelfArea.Contains(cursor))
             || (dropTarget.IsVisible && dropMonitor == monitor.Handle && dropBounds.Contains(cursor));
-        if (!near) { HideDropTarget(); return; }
+        if (!near) { HideDropTarget(true); return; }
         dropNearSince ??= now;
         if (now - dropNearSince >= 180 && (!dropTarget.IsVisible || dropMonitor != monitor.Handle))
             ShowDropTarget(monitor, false, T("拖入图片，松手挂上（最多 100 张）"));
@@ -84,7 +86,7 @@ internal sealed partial class ShelfController
         else dropBounds = ShelfDropGeometry.Activation(monitor.Bounds, monitor.WorkArea, dropScale);
         dropTarget.Present(dropBounds, false); dropTarget.Feedback(text);
     }
-    private void HideDropTarget() { CancelLocalReorder(); RestorePreviewCards(); if (dropTarget.IsVisible) dropTarget.Dismiss(); dropNearSince = null; pageDirection = 0; hoverSlot = hoverPage = -1; }
+    private void HideDropTarget(bool keepPreview = false) { CancelLocalReorder(); if (keepPreview) RevealPreviewCards(); else RestorePreviewCards(); if (dropTarget.IsVisible) dropTarget.Dismiss(); dropNearSince = null; pageDirection = 0; hoverSlot = hoverPage = -1; }
     private string? DropPosition(PixelPoint cursor)
     {
         var monitor = activeMonitor ?? Native.MonitorAt(cursor);
@@ -106,7 +108,30 @@ internal sealed partial class ShelfController
     internal void UpdateDropFeedback(PixelPoint cursor, long now)
     {
         var monitor = Native.MonitorAt(cursor);
-        if (!presented || activeMonitor?.Handle != monitor.Handle) { RestorePreviewCards(); Prepare(monitor); gate.Show(clock.ElapsedMilliseconds); Present(); }
+        lastFeedbackCursor = cursor;
+        if (!presented || activeMonitor?.Handle != monitor.Handle)
+        {
+            RestorePreviewCards(); Prepare(monitor); gate.Show(clock.ElapsedMilliseconds);
+            if (!presented)
+            {
+                // Showing the shelf costs tens of milliseconds; keep the OLE drag call responsive and present after it returns.
+                if (!presentPending)
+                {
+                    presentPending = true;
+                    timer.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Background, (Action)(() =>
+                    {
+                        presentPending = false;
+                        if (disposed || presented) return;
+                        Present();
+                        if (dropTarget.IsVisible) UpdateDropFeedback(lastFeedbackCursor, clock.ElapsedMilliseconds);
+                    }));
+                }
+                UpdateDragPage(cursor, monitor, now);
+                DropPosition(cursor);
+                ShowDropTarget(monitor, true, draggedCard is null ? T("松手挂上图片，原文件保留。") : T("拖动调整顺序；在左右边缘停留可翻页。"));
+                return;
+            }
+        }
         UpdateDragPage(cursor, monitor, now);
         DropPosition(cursor);
         ShowDropTarget(monitor, true, draggedCard is null ? T("松手挂上图片，原文件保留。") : T("拖动调整顺序；在左右边缘停留可翻页。"));

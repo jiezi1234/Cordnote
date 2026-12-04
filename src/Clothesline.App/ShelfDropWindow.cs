@@ -5,7 +5,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
-using System.Windows.Media.Imaging;
 using Clothesline.Core;
 
 namespace Clothesline.App;
@@ -16,7 +15,7 @@ internal sealed class ShelfDropWindow : OverlayWindow
     private readonly Canvas previews = new() { IsHitTestVisible = false };
     private readonly Dictionary<string, Sprite> sprites = new();
     private PixelRect? placement;
-    private int previewLayer;
+    private int nextLayer;
     internal int PlacementCount { get; private set; }
     internal int SnapshotCount { get; private set; }
     internal int PreviewCount => sprites.Values.Count(s => s.Image.Visibility == Visibility.Visible);
@@ -39,25 +38,31 @@ internal sealed class ShelfDropWindow : OverlayWindow
         base.Present(rect, animate); placement = rect; PlacementCount++;
     }
     internal void InvalidatePlacement() => placement = null;
-    public override void Dismiss() { ClearPreview(); placement = null; base.Dismiss(); }
+    public override void Dismiss() { placement = null; base.Dismiss(); }
     internal void Feedback(string text)
     {
         if (hint.Text != text) hint.Text = text;
     }
-    internal void BeginPreviewFrame() { previewLayer = 0; foreach (var sprite in sprites.Values) sprite.Used = false; }
+    internal void BeginPreviewFrame() { foreach (var sprite in sprites.Values) sprite.Used = false; }
     internal void Preview(CardWindow card, PixelRect origin, PixelRect destination, PixelRect bounds, double scale, double angle, bool animate, bool held = false)
     {
         var key = card.Item.EntryId ?? card.Item.Path;
+        if (sprites.TryGetValue(key, out var existing) && (existing.Card != card || existing.PixelWidth != origin.Width || existing.PixelHeight != origin.Height))
+        {
+            existing.Stop(); previews.Children.Remove(existing.Image); sprites.Remove(key);
+        }
         if (!sprites.TryGetValue(key, out var sprite))
         {
-            card.StopMotion(); card.UpdateLayout();
-            var bitmap = new RenderTargetBitmap(Math.Max(1, origin.Width), Math.Max(1, origin.Height), 96 * scale, 96 * scale, PixelFormats.Pbgra32);
-            bitmap.Render((FrameworkElement)card.Content); bitmap.Freeze(); SnapshotCount++;
-            sprite = new Sprite(bitmap, origin.Width / scale, origin.Height / scale, (origin.X - bounds.X) / scale, (origin.Y - bounds.Y) / scale);
+            var width = Math.Max(1, origin.Width); var height = Math.Max(1, origin.Height);
+            var bitmap = card.Snapshot(width, height, 96 * scale); SnapshotCount++;
+            sprite = new Sprite(card, bitmap, origin.Width, origin.Height, origin.Width / scale, origin.Height / scale,
+                (origin.X - bounds.X) / scale, (origin.Y - bounds.Y) / scale, nextLayer++);
             sprites.Add(key, sprite); previews.Children.Add(sprite.Image);
         }
         sprite.Used = true; sprite.Image.Visibility = Visibility.Visible;
-        sprite.Image.Opacity = held ? .96 : 1; Panel.SetZIndex(sprite.Image, held ? int.MaxValue : previewLayer++);
+        sprite.Image.Opacity = held ? .96 : 1;
+        if (held) { if (Panel.GetZIndex(sprite.Image) != int.MaxValue) Panel.SetZIndex(sprite.Image, int.MaxValue); }
+        else if (Panel.GetZIndex(sprite.Image) == int.MaxValue) Panel.SetZIndex(sprite.Image, sprite.Layer);
         sprite.Move((destination.X - bounds.X) / scale, (destination.Y - bounds.Y) / scale, angle, animate);
     }
     internal void EndPreviewFrame()
@@ -71,6 +76,10 @@ internal sealed class ShelfDropWindow : OverlayWindow
     }
     private sealed class Sprite
     {
+        public CardWindow Card { get; }
+        public int PixelWidth { get; }
+        public int PixelHeight { get; }
+        public int Layer { get; }
         public Image Image { get; }
         public TranslateTransform Translation { get; } = new();
         public RotateTransform Rotation { get; }
@@ -79,12 +88,14 @@ internal sealed class ShelfDropWindow : OverlayWindow
         private int generation;
         public bool Used { get; set; }
         public bool Moving => Translation.HasAnimatedProperties || Rotation.HasAnimatedProperties;
-        public Sprite(ImageSource image, double width, double height, double x, double y)
+        public Sprite(CardWindow card, ImageSource image, int pixelWidth, int pixelHeight, double width, double height, double x, double y, int layer)
         {
+            Card = card; PixelWidth = pixelWidth; PixelHeight = pixelHeight; Layer = layer;
             targetX = x; targetY = y; Translation.X = x; Translation.Y = y;
             Rotation = new RotateTransform(0, width / 2, height * .04);
             Image = new Image { Source = image, Width = width, Height = height, Stretch = Stretch.Fill,
                 RenderTransform = new TransformGroup { Children = new TransformCollection { Rotation, Translation } } };
+            Panel.SetZIndex(Image, layer);
         }
         public void Move(double x, double y, double angle, bool animate)
         {

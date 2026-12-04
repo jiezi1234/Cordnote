@@ -8,6 +8,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using Clothesline.Core;
 
@@ -176,6 +177,19 @@ internal sealed class CardWindow : OverlayWindow
     public bool Retiring { get; private set; }
     internal bool MotionRunning => motion.Running || HasAnimatedProperties;
     private string feedback = "";
+    private BitmapSource? snapshot;
+    private int snapshotWidth, snapshotHeight;
+    private double snapshotDpi;
+    internal void InvalidateSnapshot() => snapshot = null;
+    internal BitmapSource Snapshot(int width, int height, double dpi)
+    {
+        if (snapshot is { } cached && snapshotWidth == width && snapshotHeight == height && snapshotDpi == dpi) return cached;
+        StopMotion(); UpdateLayout();
+        var bitmap = new RenderTargetBitmap(width, height, dpi, dpi, PixelFormats.Pbgra32);
+        bitmap.Render((FrameworkElement)Content); bitmap.Freeze();
+        snapshot = bitmap; snapshotWidth = width; snapshotHeight = height; snapshotDpi = dpi;
+        return bitmap;
+    }
 
     public CardWindow(DemoItem item) : base("Cordnote · " + item.Title, false)
     {
@@ -212,7 +226,7 @@ internal sealed class CardWindow : OverlayWindow
             caption.Background = DemoAssets.Brush(palette.Paper); caption.Foreground = DemoAssets.Brush(palette.Ink); caption.FontSize = 11;
             root.Children.Add(caption);
         }
-        feedbackTimer.Tick += (_, _) => { feedbackTimer.Stop(); caption.Visibility = Visibility.Collapsed; };
+        feedbackTimer.Tick += (_, _) => { feedbackTimer.Stop(); caption.Visibility = Visibility.Collapsed; InvalidateSnapshot(); };
         var clip = new Border { Width = 14, Height = 28, Background = DemoAssets.Brush("#BC8F58"), CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center };
         root.Children.Add(clip);
         var remove = new Button { Content = "×", Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 23, 4, 0), Background = DemoAssets.Brush("#F7FAF6"), Foreground = DemoAssets.Brush("#355446"), BorderThickness = new Thickness(0), Focusable = false, ToolTip = T("取下到历史（保留文件）") };
@@ -222,7 +236,7 @@ internal sealed class CardWindow : OverlayWindow
         if (item.IsText)
         {
             remove.Background = DemoAssets.Brush(TextPaper.Palette(item.PaperStyle).Paper); remove.Opacity = 0;
-            root.MouseEnter += (_, _) => remove.Opacity = .9; root.MouseLeave += (_, _) => remove.Opacity = 0;
+            root.MouseEnter += (_, _) => { remove.Opacity = .9; InvalidateSnapshot(); }; root.MouseLeave += (_, _) => { remove.Opacity = 0; InvalidateSnapshot(); };
         }
         var layout = new Grid { Width = DesktopGeometry.CardWidth, Height = DesktopGeometry.CardHeight }; layout.Children.Add(root);
         Content = new Viewbox { Child = layout, Stretch = Stretch.Uniform };
@@ -237,9 +251,9 @@ internal sealed class CardWindow : OverlayWindow
         surface.MouseMove += Move;
         surface.MouseLeftButtonUp += Up;
         surface.LostMouseCapture += (_, _) => { down = null; holdTimer.Stop(); };
-        MouseEnter += (_, _) => { if (!Retiring) StopMotion(); };
-        surface.MouseEnter += (_, _) => { if (!Busy && !Item.IsText) { caption.Text = T("单击复制 · 拖动排序或拖出"); caption.ToolTip = caption.Text; } };
-        surface.MouseLeave += (_, _) => { if (!Busy && !Item.IsText) { caption.Text = item.Title; caption.ToolTip = item.Title; } };
+        MouseEnter += (_, _) => { InvalidateSnapshot(); if (!Retiring) StopMotion(); };
+        surface.MouseEnter += (_, _) => { if (!Busy && !Item.IsText) { caption.Text = T("单击复制 · 拖动排序或拖出"); caption.ToolTip = caption.Text; InvalidateSnapshot(); } };
+        surface.MouseLeave += (_, _) => { InvalidateSnapshot(); if (!Busy && !Item.IsText) { caption.Text = item.Title; caption.ToolTip = item.Title; } };
         var menu = new ContextMenu();
         Add(menu, item.IsText ? T("复制文字") : item.IsVideo ? T("复制录像文件") : T("复制图片"), () => Copy(false));
         if (!item.IsText) Add(menu, item.IsVideo ? T("播放录像") : T("预览与缩放"), () => WorkspaceRequested?.Invoke(item, false));
@@ -276,7 +290,7 @@ internal sealed class CardWindow : OverlayWindow
     internal void SetStackEmphasis(PixelRect bounds, bool emphasized, bool animate)
     {
         StopMotion();
-        surface.BorderBrush = DemoAssets.Brush(emphasized ? "#709780" : "#D6DED6");
+        surface.BorderBrush = DemoAssets.Brush(emphasized ? "#709780" : "#D6DED6"); InvalidateSnapshot();
         Native.Place(this, bounds, emphasized);
         if (emphasized && animate) motion.Emphasize();
     }
@@ -353,7 +367,7 @@ internal sealed class CardWindow : OverlayWindow
     }
     private void Report(string text)
     {
-        feedback = text; caption.Text = feedback;
+        feedback = text; caption.Text = feedback; InvalidateSnapshot();
         if (Item.IsText) { caption.Visibility = Visibility.Visible; feedbackTimer.Stop(); feedbackTimer.Start(); }
         Status?.Invoke(text);
     }

@@ -62,6 +62,7 @@ internal static class DragDropDiagnostics
                     shelf.TrackDropTarget(300, near, monitor, false);
                     Check("release-restores-click-through", !target.IsVisible);
                     var enter = Event(target, data, DragDrop.PreviewDragEnterEvent);
+                    for (var i = 0; i < 100 && !shelf.Visible; i++) await Task.Delay(20);
                     Check("valid-file-drag-expands-empty-shelf-with-copy-effect", enter.Effects == DragDropEffects.Copy && shelf.Visible && target.IsVisible);
                     var drop = Event(target, data, DragDrop.PreviewDropEvent);
                     Check("drop-returns-copy-before-async-decoding", drop.Effects == DragDropEffects.Copy);
@@ -136,6 +137,7 @@ internal static class DragDropDiagnostics
                     var right = new PixelPoint(monitor.WorkArea.Right - 20, monitor.WorkArea.Y + 70);
                     var left = new PixelPoint(monitor.WorkArea.X + 20, monitor.WorkArea.Y + 70);
                     shelf.UpdateDropFeedback(right, 0);
+                    for (var i = 0; i < 100 && !shelf.Visible; i++) await Task.Delay(20);
                     string FirstVisible() => shelf.OrderedIds.First(id => app.Windows.OfType<CardWindow>().Any(c => c.IsVisible && c.Item.EntryId == id));
                     var firstPage = FirstVisible(); shelf.UpdateDropFeedback(right, 649);
                     Check("drag-edge-keeps-current-row-before-dwell", FirstVisible() == firstPage);
