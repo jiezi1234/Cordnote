@@ -5,6 +5,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Clothesline.Core;
@@ -59,6 +60,26 @@ internal static class ImageHoverChromeDiagnostics
         check("one-hundred-percent-uses-physical-pixels", Math.Abs(((ScaleTransform)window.Canvas.LayoutTransform).ScaleX * VisualTreeHelper.GetDpi(window).DpiScaleX - 1) < .001);
         scale.SelectedIndex = 0; Tool("浏览"); Layout(620, 560, "light-toolbar-browse");
         check("fit-keeps-entire-image-within-viewport", window.Canvas.TransformToAncestor(root).TransformBounds(new Rect(window.Canvas.RenderSize)) is var bounds && bounds.Left >= 0 && bounds.Right <= 620 && bounds.Top >= 0 && bounds.Bottom <= 560);
+        var fitScale = window.Canvas.LayoutTransform.Value.M11;
+        var documentState = window.Document!.State;
+        bool Wheel(int delta)
+        {
+            var input = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, delta) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+            window.Canvas.RaiseEvent(input);
+            return input.Handled;
+        }
+        check("editor-image-wheel-zooms-in-without-a-modifier", Wheel(120) && window.Canvas.LayoutTransform.Value.M11 > fitScale && scale.SelectedIndex != 0);
+        check("editor-image-wheel-zooms-out-without-editing", Wheel(-120) && Math.Abs(window.Canvas.LayoutTransform.Value.M11 - fitScale) < .001
+            && window.Document.State == documentState);
+        Wheel(720); Layout(620, 560);
+        viewport.ScrollToHome(); Layout(620, 560);
+        check("zoomed-browse-image-allows-dragging", window.CanPanImage && viewport.ScrollableWidth > 30 && viewport.ScrollableHeight > 20);
+        window.PanImage(new Point(), new Vector(-30, -20)); Layout(620, 560);
+        check("dragging-moves-the-scrollbars-in-both-directions-without-editing", Math.Abs(viewport.HorizontalOffset - 30) < 1
+            && Math.Abs(viewport.VerticalOffset - 20) < 1 && window.Document.State == documentState);
+        Tool("画笔");
+        check("drawing-tool-retains-its-drag-gesture-when-zoomed", !window.CanPanImage);
+        scale.SelectedIndex = 0;
         foreach (var name in new[] { "画笔", "箭头", "矩形", "文字", "马赛克", "裁剪", "浏览" })
         {
             Tool(name); Layout(596, 504);

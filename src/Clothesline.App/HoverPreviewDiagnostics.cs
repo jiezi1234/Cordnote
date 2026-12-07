@@ -72,8 +72,28 @@ internal static class HoverPreviewDiagnostics
                 requests[0].Completion.SetResult(assets[0].Image); await Task.Delay(40);
                 Check("large-image-replaces-thumbnail-without-extra-loads", ReferenceEquals(preview.PreviewImage, assets[0].Image) && requests.Count == 1);
                 Capture(preview, Path.Combine(output, "hover-preview.png"));
+                var previewImage = UiAccessibility.Descendants(preview).OfType<Image>().Single();
+                bool Wheel(int delta)
+                {
+                    var input = new MouseWheelEventArgs(Mouse.PrimaryDevice, 0, delta) { RoutedEvent = Mouse.PreviewMouseWheelEvent };
+                    previewImage.RaiseEvent(input);
+                    return input.Handled;
+                }
+                var settledBounds = Bounds(preview);
+                Check("rolling-up-over-preview-enlarges-the-image-in-the-same-window", Wheel(120)
+                    && previewImage.RenderTransform.Value.M11 > 1 && Bounds(preview) == settledBounds && shelf.Count == items.Length);
+                Check("rolling-down-over-preview-returns-to-fit", Wheel(-120) && previewImage.RenderTransform.Value.IsIdentity);
+                Wheel(360);
+                var zoomed = previewImage.RenderTransform.Value;
+                preview.PanImage(new Point(zoomed.OffsetX, zoomed.OffsetY), new Vector(-1000, -1000));
+                var corner = previewImage.RenderTransform.Value;
+                preview.PanImage(new Point(corner.OffsetX, corner.OffsetY), new Vector(20, 20));
+                var panned = previewImage.RenderTransform.Value;
+                Check("zoomed-preview-can-drag-in-both-directions-without-changing-scale", preview.CanPanImage
+                    && panned.OffsetX > corner.OffsetX && panned.OffsetY > corner.OffsetY && panned.M11 == zoomed.M11 && Bounds(preview) == settledBounds);
                 shelf.TrackHoverPreview(1000, Center(second), false, false);
                 Check("switching-card-hides-old-preview-immediately", !preview.IsVisible && preview.PreviewImage is null);
+                Check("switching-card-resets-preview-zoom-and-pan", previewImage.RenderTransform.Value.IsIdentity && !preview.CanPanImage);
                 shelf.TrackHoverPreview(1400, Center(second), false, false); var stale = requests.Last();
                 shelf.TrackHoverPreview(1500, point, false, false); shelf.TrackHoverPreview(1900, point, false, false); var current = requests.Last();
                 stale.Completion.SetResult(assets[1].Image); await Task.Delay(40);

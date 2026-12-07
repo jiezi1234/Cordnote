@@ -26,7 +26,7 @@ internal sealed partial class HoverPreviewWindow
     private readonly Grid parameterOptions = new() { MinHeight = 32 };
     private readonly DockPanel textOptions = new() { Margin = new Thickness(0, 0, 0, 4) };
     private readonly Slider strokeSize = new() { Minimum = 1, Maximum = 24, Value = 4, TickFrequency = 1, IsSnapToTickEnabled = true, Width = 80, Margin = new Thickness(6, 0, 0, 0) };
-    private readonly ComboBox zoomPicker = new() { Width = 112, MinHeight = 24, Padding = new Thickness(8, 1, 25, 1), FontSize = 11, ToolTip = T("适应窗口") + " · " + T("Ctrl + 滚轮缩放，滚动条浏览图片") };
+    private readonly ComboBox zoomPicker = new() { Width = 112, MinHeight = 24, Padding = new Thickness(8, 1, 25, 1), FontSize = 11, ToolTip = T("适应窗口") + " · " + T("滚轮缩放，浏览模式下可拖动图片") };
     private readonly ComboBoxItem customZoom = new();
     private readonly Path saveIndicator = new() { Width = 13, Height = 13, Stretch = Stretch.Uniform, StrokeThickness = 1.5, Margin = new Thickness(0, 0, 7, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly List<(TextBlock Label, double Width)> toolLabels = new();
@@ -60,7 +60,7 @@ internal sealed partial class HoverPreviewWindow
             var labels = new List<TextBlock>(); var content = IconLabel(symbol, T(name), labels);
             labels[0].Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
             toolLabels.Add((labels[0], labels[0].DesiredSize.Width + 38));
-            var hint = tool == EditorTool.Pan ? T("Ctrl + 滚轮缩放，滚动条浏览图片") : tool == EditorTool.Crop ? T("拖动框选裁剪区域") : null;
+            var hint = tool == EditorTool.Pan ? T("滚轮缩放，浏览模式下可拖动图片") : tool == EditorTool.Crop ? T("拖动框选裁剪区域") : null;
             var button = new ToggleButton { Content = content, Margin = new Thickness(1, 0, 1, 0), Padding = new Thickness(3, 3, 3, 3), ToolTip = hint is null ? T(name) : T(name) + "\n" + hint, MinHeight = 30 };
             AutomationProperties.SetName(button, T(name)); button.Click += (_, _) => SelectTool(tool);
             Grid.SetColumn(button, tools.Children.Count); tools.ColumnDefinitions.Add(new ColumnDefinition()); tools.Children.Add(button); toolButtons.Add(tool, button);
@@ -155,6 +155,7 @@ internal sealed partial class HoverPreviewWindow
         sizeLabel.Visibility = tools.ActualWidth < 420 || tool == EditorTool.Mosaic ? Visibility.Collapsed : Visibility.Visible;
         strokeSize.ToolTip = label; AutomationProperties.SetName(strokeSize, label);
         canvas.Cursor = drawing || tool == EditorTool.Crop ? System.Windows.Input.Cursors.Cross : System.Windows.Input.Cursors.Arrow;
+        UpdateImagePanCursor();
         UpdateSizeValue();
     }
     private void UpdateSizeValue()

@@ -432,7 +432,7 @@
   "已自动保存": "Saved automatically",
   "拖动框选裁剪区域": "Drag to select the crop area",
   "马赛克大小": "Mosaic size",
-  "Ctrl + 滚轮缩放，滚动条浏览图片": "Ctrl + wheel to zoom; scroll bars to explore the image",
+  "滚轮缩放，浏览模式下可拖动图片": "Scroll to zoom, or drag the image in Browse mode",
   "上一步": "Undo",
   "下一步": "Redo",
   "重试": "Retry",

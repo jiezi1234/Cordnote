@@ -52,11 +52,7 @@ internal sealed partial class HoverPreviewWindow
     {
         BuildEditorChrome(out previous, out next, out tryAgain);
         viewport.SizeChanged += (_, _) => ResizeCanvas();
-        viewport.PreviewMouseWheel += (_, e) =>
-        {
-            if ((Keyboard.Modifiers & ModifierKeys.Control) == 0) return;
-            fit = false; zoom = Math.Clamp(zoom * (e.Delta > 0 ? 1.2 : 1 / 1.2), .01, 8); ResizeCanvas(); e.Handled = true;
-        };
+        canvas.PreviewMouseWheel += ZoomCanvasWithWheel;
         canvas.Completed += () => { UpdateActions(); ScheduleSave(); };
         canvas.Failed += message => { status.Text = message; };
         canvas.KeyboardPositionChanged += message => status.Text = message;
@@ -65,7 +61,7 @@ internal sealed partial class HoverPreviewWindow
         PreviewKeyDown += (_, e) =>
         {
             if (e.SystemKey == Key.C && (Keyboard.Modifiers & ModifierKeys.Alt) != 0) { canvas.Focus(); e.Handled = true; return; }
-            if (e.Key == Key.Escape) { if (zoomPicker.IsDropDownOpen) zoomPicker.IsDropDownOpen = false; else if (!canvas.Cancel()) CloseRequested?.Invoke(); e.Handled = true; }
+            if (e.Key == Key.Escape) { if (zoomPicker.IsDropDownOpen) zoomPicker.IsDropDownOpen = false; else if (!CancelImagePan() && !canvas.Cancel()) CloseRequested?.Invoke(); e.Handled = true; }
             else if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
             {
                 if (e.Key == Key.S) { _ = Save(); e.Handled = true; }
@@ -76,8 +72,29 @@ internal sealed partial class HoverPreviewWindow
         Closing += (_, e) => { if (!permanentClose) { e.Cancel = true; CloseRequested?.Invoke(); } };
         UiAccessibility.LiveStatus(this, status);
     }
+    private static double WheelZoom(double scale, int delta, double minimum)
+        => Math.Clamp(scale * Math.Pow(1.2, delta / (double)Mouse.MouseWheelDeltaForOneLine), minimum, 8);
+
+    private void ZoomCanvasWithWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (Document is null || e.Delta == 0) return;
+        e.Handled = true;
+        if (canvas.Drawing || canvas.Processing || canvas.IsMouseCaptured) return;
+
+        var next = WheelZoom(zoom, e.Delta, .001);
+        if (next == zoom) return;
+        var imagePoint = e.GetPosition(canvas);
+        var before = canvas.TranslatePoint(imagePoint, viewport);
+        fit = false; zoom = next;
+        ResizeCanvas();
+        viewport.UpdateLayout();
+        var after = canvas.TranslatePoint(imagePoint, viewport);
+        viewport.ScrollToHorizontalOffset(viewport.HorizontalOffset + after.X - before.X);
+        viewport.ScrollToVerticalOffset(viewport.VerticalOffset + after.Y - before.Y);
+    }
     internal void SetSession(ImageEditSession value, string? title = null)
     {
+        CancelImagePan();
         session = value; canvas.Document = value.Document; fit = true; SaveFailed = false;
         previousForeground = Native.GetForegroundWindow(); SetKeyboardInput(true);
         frame.Padding = new Thickness(0); frame.CornerRadius = new CornerRadius(18);
@@ -89,6 +106,7 @@ internal sealed partial class HoverPreviewWindow
     private void SelectTool(EditorTool tool)
     {
         if (canvas.Processing) return;
+        CancelImagePan();
         canvas.Cancel(); canvas.Tool = tool;
         foreach (var pair in toolButtons) pair.Value.IsChecked = pair.Key == tool;
         UpdateToolOptions();
@@ -109,7 +127,7 @@ internal sealed partial class HoverPreviewWindow
     }
     protected override void OnDpiChanged(DpiScale oldDpi, DpiScale newDpi)
     {
-        base.OnDpiChanged(oldDpi, newDpi); canvas.Cancel();
+        base.OnDpiChanged(oldDpi, newDpi); CancelImagePan(); canvas.Cancel();
         if (!fit) zoom *= oldDpi.DpiScaleX / newDpi.DpiScaleX;
         ResizeCanvas();
     }
@@ -169,9 +187,9 @@ internal sealed partial class HoverPreviewWindow
     }
     private void FinishEdit()
     {
-        autoSave.Stop(); canvas.Cancel(); zoomPicker.IsDropDownOpen = false;
+        autoSave.Stop(); CancelImagePan(); canvas.Cancel(); zoomPicker.IsDropDownOpen = false;
         if (session is { } previous) { previous.Document.Changed -= DocumentChanged; session = null; previous.Dispose(); }
-        canvas.Document = null; canvas.InvalidateVisual(); frame.Child = image; frame.Padding = new Thickness(5); frame.CornerRadius = new CornerRadius(10); SaveFailed = false; SetKeyboardInput(false);
+        canvas.Document = null; canvas.InvalidateVisual(); frame.Child = previewSurface; frame.Padding = new Thickness(5); frame.CornerRadius = new CornerRadius(10); SaveFailed = false; SetKeyboardInput(false);
         var handle = new System.Windows.Interop.WindowInteropHelper(this).Handle;
         if (previousForeground != 0 && previousForeground != handle && Native.GetForegroundWindow() == handle) Native.SetForegroundWindow(previousForeground);
         previousForeground = 0;

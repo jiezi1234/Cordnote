@@ -4,6 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
@@ -13,19 +14,50 @@ namespace Clothesline.App;
 
 internal sealed partial class HoverPreviewWindow : OverlayWindow
 {
-    private readonly Image image = new() { Stretch = Stretch.Uniform, IsHitTestVisible = false };
+    private readonly Image image = new() { Stretch = Stretch.Uniform };
+    private readonly Grid previewSurface = new() { ClipToBounds = true };
+    private readonly MatrixTransform previewZoom = new();
     private readonly Border frame;
     internal BitmapSource? PreviewImage => image.Source as BitmapSource;
     public HoverPreviewWindow() : base("Cordnote · Preview", false)
     {
         RenderOptions.SetBitmapScalingMode(image, BitmapScalingMode.HighQuality);
+        image.RenderTransform = previewZoom;
+        image.PreviewMouseWheel += ZoomPreviewWithWheel;
+        previewSurface.Children.Add(image);
         frame = new Border { Margin = new Thickness(6), Padding = new Thickness(5), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1),
-            BorderBrush = DemoAssets.Brush("#D6DED6"), Background = DemoAssets.Brush("#F9FAF7"), Child = image,
+            BorderBrush = DemoAssets.Brush("#D6DED6"), Background = DemoAssets.Brush("#F9FAF7"), Child = previewSurface,
             Effect = new DropShadowEffect { BlurRadius = 12, ShadowDepth = 2, Opacity = .18, Color = Colors.Black } };
         Content = frame; InitializeEditor(out undo, out redo, out retry);
+        InitializeImagePan();
     }
     internal void SetImage(BitmapSource source) => image.Source = source;
-    public override void Dismiss() { zoomPicker.IsDropDownOpen = false; base.Dismiss(); if (!IsEditing) image.Source = null; }
+    private void ZoomPreviewWithWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (PreviewImage is null || e.Delta == 0) return;
+        e.Handled = true;
+        if (image.IsMouseCaptured) return;
+        var transform = previewZoom.Matrix;
+        var scale = WheelZoom(transform.M11, e.Delta, 1);
+        if (scale == 1) previewZoom.Matrix = Matrix.Identity;
+        else if (scale != transform.M11)
+        {
+            var anchor = transform.Transform(e.GetPosition(image));
+            var factor = scale / transform.M11;
+            transform.ScaleAt(factor, factor, anchor.X, anchor.Y);
+            SetPreviewTransform(transform);
+        }
+        UpdateImagePanCursor();
+    }
+    public override void Dismiss()
+    {
+        zoomPicker.IsDropDownOpen = false;
+        CancelImagePan();
+        base.Dismiss();
+        previewZoom.Matrix = Matrix.Identity;
+        if (!IsEditing) image.Source = null;
+        UpdateImagePanCursor();
+    }
 }
 
 /// One transient preview; only the current hover may finish an asynchronous load.
@@ -68,6 +100,7 @@ internal sealed class ShelfHoverPreview : IDisposable
     private async Task ClosePreview(bool force)
     {
         if (disposed) return;
+        if (force) window.CancelImagePan();
         if (closing) { forceClose |= force; return; }
         closing = true; closeRequested = true; forceClose = force; var previous = candidate;
         try
@@ -133,7 +166,7 @@ internal sealed class ShelfHoverPreview : IDisposable
         window.TryEndEditing(); Clear(); return true;
     }
     internal void Reset() { if (disposed || window.IsEditing) return; Clear(); suppressed = null; }
-    internal void Hide() { hiddenByShelf = true; window.Canvas.Cancel(); if (!ReleaseCleanPreview()) window.Dismiss(); }
+    internal void Hide() { hiddenByShelf = true; window.CancelImagePan(); window.Canvas.Cancel(); if (!ReleaseCleanPreview()) window.Dismiss(); }
     internal void Resume(MonitorInfo monitor)
     {
         if (!window.IsEditing || window.IsVisible) return;
