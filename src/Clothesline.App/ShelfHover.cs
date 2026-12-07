@@ -27,7 +27,7 @@ internal sealed partial class ShelfController
     }
     internal void TrackHoverPreview(long now, PixelPoint cursor, bool buttonsDown, bool escape)
     {
-        if (disposed || !presented || activeMonitor is null || SessionBlocked || dropTarget.IsVisible)
+        if (disposed || !presented || activeMonitor is null || SessionBlocked || dropTarget.IsVisible || batchEntrance?.IsEnabled == true)
         { ResetShelfHover(); return; }
         var hit = Native.WindowFromPoint(new Native.Point { X = cursor.X, Y = cursor.Y });
         var card = cards.FirstOrDefault(c => c.IsVisible && !c.Retiring && c.Opacity > 0 && new WindowInteropHelper(c).Handle == hit);

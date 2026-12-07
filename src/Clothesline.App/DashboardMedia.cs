@@ -26,13 +26,16 @@ internal sealed partial class Dashboard
         mediaById = historyEntries.ToDictionary(entry => entry.Id);
         // The shelf is read last. A collection update may move an entry between the two reads.
         foreach (var entry in shelfEntries) mediaById[entry.Id] = entry;
-        SendDashboardMedia();
+        _ = SendDashboardMedia();
     }
 
-    private void SendDashboardMedia()
+    private async Task SendDashboardMedia()
     {
-        if (!webConnected) return;
-        object Slide(LibraryEntry entry)
+        if (!webConnected || webClosed) return;
+        var shelf = mediaShelf;
+        var history = mediaHistory;
+        var byId = mediaById;
+        static object Slide(LibraryEntry entry)
         {
             var kind = MediaFiles.IsText(entry.Path) ? "text" : MediaFiles.IsVideo(entry.Path) ? "video" : "image";
             return new {
@@ -42,7 +45,17 @@ internal sealed partial class Dashboard
                 src = kind == "text" || entry.Missing ? null : ThumbnailOrigin + Uri.EscapeDataString(entry.Id) + "?v=" + Uri.EscapeDataString(entry.Hash)
             };
         }
-        PostSettings(new { type = "library", shelf = mediaShelf.Select(Slide), history = mediaHistory.Where(entry => mediaById[entry.Id].State == EntryState.History).Select(Slide) });
+        try
+        {
+            var json = await Task.Run(() => JsonSerializer.Serialize(new
+            {
+                type = "library", shelf = shelf.Select(Slide), history = history.Where(entry => byId[entry.Id].State == EntryState.History).Select(Slide)
+            }), mediaClosing.Token);
+            if (webConnected && !webClosed && ReferenceEquals(byId, mediaById))
+                settingsWeb.CoreWebView2.PostWebMessageAsJson(json);
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) { if (!webClosed) SetStatus(T("操作未完成：") + ex.Message); }
     }
 
     private async Task SendTextPreview(JsonElement msg)

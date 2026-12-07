@@ -121,6 +121,66 @@ internal static class MotionDiagnostics
                 }
                 Check("controller-disposal-leaves-no-overlay-windows", app.Windows.Count == initialWindows);
                 using (var shelf = new ShelfController(() => true) { SuppressFullscreen = false })
+                {
+                    CardWindow[] VisibleCards() => app.Windows.OfType<CardWindow>().Where(window => window.IsVisible).OrderBy(window =>
+                    {
+                        Native.GetWindowRect(new WindowInteropHelper(window).Handle, out var bounds);
+                        return bounds.Left;
+                    }).ToArray();
+                    shelf.Start(false);
+                    shelf.SetItems(fixtures, true);
+                    await Task.Delay(250);
+                    var windows = VisibleCards();
+                    var exitOrder = new List<CardWindow>();
+                    void ObserveExit(object sender, DependencyPropertyChangedEventArgs args)
+                    {
+                        if (sender is CardWindow { IsVisible: false } window) exitOrder.Add(window);
+                    }
+                    foreach (var window in windows) window.IsVisibleChanged += ObserveExit;
+                    shelf.SetItems([], false, ShelfBatchMotion.TakeDown);
+                    Check("batch-take-down-yields-and-blocks-input-before-fades",
+                        windows.Length >= 2 && windows.All(window => window.IsVisible && !window.IsHitTestVisible && !window.MotionRunning));
+                    var simultaneousFades = 0;
+                    for (var i = 0; i < 100 && exitOrder.Count < windows.Length; i++)
+                    {
+                        await Task.Delay(15);
+                        simultaneousFades = Math.Max(simultaneousFades, windows.Count(window => window.MotionRunning));
+                    }
+                    Check("batch-take-down-limits-simultaneous-fades", simultaneousFades is 1 or 2);
+                    Check("batch-take-down-staggers-left-to-right", exitOrder.SequenceEqual(windows));
+                    foreach (var window in windows) window.IsVisibleChanged -= ObserveExit;
+                    var entranceOrder = new List<CardWindow>();
+                    void ObserveEntrance(object sender, DependencyPropertyChangedEventArgs args)
+                    {
+                        if (sender is CardWindow { IsVisible: true } window) entranceOrder.Add(window);
+                    }
+                    foreach (var window in windows) window.IsVisibleChanged += ObserveEntrance;
+                    shelf.SetItems(fixtures, false, ShelfBatchMotion.Hang);
+                    Check("batch-hang-yields-before-showing-card-windows", VisibleCards().Length == 0);
+                    for (var i = 0; i < 100 && entranceOrder.Count < windows.Length; i++) await Task.Delay(15);
+                    var restored = VisibleCards();
+                    foreach (var window in windows) window.IsVisibleChanged -= ObserveEntrance;
+                    Check("batch-hang-reuses-windows-and-staggers-left-to-right",
+                        restored.SequenceEqual(windows) && entranceOrder.SequenceEqual(windows) && restored.All(window => window.IsHitTestVisible));
+                    await Task.Delay(220);
+                    Check("batch-hang-finishes-with-visible-interactive-cards",
+                        restored.All(window => window.IsVisible && window.Opacity == 1 && !window.MotionRunning));
+                    shelf.SetItems([], false, ShelfBatchMotion.TakeDown);
+                    shelf.SetItems(fixtures, false, ShelfBatchMotion.Hang);
+                    shelf.Hide();
+                    await Task.Delay(220);
+                    Check("hide-cancels-queued-batch-entrance", windows.All(window => !window.IsVisible && !window.MotionRunning));
+                    shelf.Show();
+                    await Task.Delay(250);
+                    shelf.SetItems([], false, ShelfBatchMotion.TakeDown);
+                    shelf.ReduceMotion = true;
+                    Check("reduce-motion-finishes-batch-take-down-immediately", windows.All(window => !window.IsVisible));
+                    shelf.SetItems(fixtures, false, ShelfBatchMotion.Hang);
+                    Check("reduce-motion-restores-reused-cards-without-animation",
+                        VisibleCards().SequenceEqual(windows) && windows.All(window => window.Opacity == 1 && !window.MotionRunning));
+                }
+                Check("batch-disposal-releases-parked-windows", app.Windows.Count == initialWindows);
+                using (var shelf = new ShelfController(() => true) { SuppressFullscreen = false })
                 using (var library = new LibraryRuntime(shelf, Path.Combine(directory, "library-" + Guid.NewGuid().ToString("N"))))
                 {
                     var entry = library.Store.Add(item.Path, Ownership.External, "Fixture", hash, LibraryRuntime.Now, 25);

@@ -36,6 +36,7 @@ internal static class Native
     [DllImport("user32.dll")] internal static extern bool IsWindowVisible(nint hwnd);
     [DllImport("user32.dll")] internal static extern bool IsIconic(nint hwnd);
     [DllImport("user32.dll")] internal static extern uint GetDpiForWindow(nint hwnd);
+    [DllImport("user32.dll")] internal static extern nint MonitorFromWindow(nint hwnd, uint flags);
     [DllImport("user32.dll")] private static extern nint MonitorFromPoint(Point point, uint flags);
     [DllImport("user32.dll")] private static extern bool GetMonitorInfoW(nint monitor, ref MonitorData info);
     [DllImport("user32.dll")] private static extern bool EnumDisplayMonitors(nint dc, nint clip, MonitorCallback callback, nint data);
@@ -92,16 +93,22 @@ internal static class Native
         SetWindowPos(hwnd, 0, monitor.WorkArea.X, monitor.WorkArea.Y, 1, 1, 0x14); // fit wholly on target before querying DPI
         return Math.Max(96, GetDpiForWindow(hwnd)) / 96.0;
     }
-    public static bool MakeInputTransparent(Window window)
+    public static bool SetInputTransparent(Window window, bool transparent)
     {
         var hwnd = new WindowInteropHelper(window).EnsureHandle();
-        SetWindowLongPtrW(hwnd, -20, (nint)(GetWindowLongPtrW(hwnd, -20).ToInt64() | 0x20));
-        return (GetWindowLongPtrW(hwnd, -20).ToInt64() & 0x20) != 0;
+        var style = GetWindowLongPtrW(hwnd, -20).ToInt64();
+        SetWindowLongPtrW(hwnd, -20, (nint)(transparent ? style | 0x20 : style & ~0x20L));
+        return ((GetWindowLongPtrW(hwnd, -20).ToInt64() & 0x20) != 0) == transparent;
     }
     public static void Place(Window window, PixelRect rect, bool raise = true)
     {
         var hwnd = new WindowInteropHelper(window).EnsureHandle();
         if (!SetWindowPos(hwnd, -1, rect.X, rect.Y, rect.Width, rect.Height, raise ? 0x10u : 0x14u))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+    }
+    internal static void RaiseOverlay(nint hwnd)
+    {
+        if (!SetWindowPos(hwnd, -1, 0, 0, 0, 0, 0x13)) // NOACTIVATE, NOMOVE, NOSIZE
             throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
     }
     public static void PutBehind(Window window, Window next)

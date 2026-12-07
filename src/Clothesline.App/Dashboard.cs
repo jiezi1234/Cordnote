@@ -30,9 +30,17 @@ internal sealed partial class Dashboard
     }
     private void UpdateHistory()
     {
+        var archived = library?.Store.Entries(EntryState.History).ToArray() ?? [];
+        var entries = library?.Store.Entries(EntryState.Shelf).ToArray() ?? [];
+        if (!webConnected) UpdateNativeMedia(entries, archived);
+        SetDashboardMedia(entries, archived);
+        UpdateCollectionState(); UpdateCapacity(); SendSettingInfo();
+    }
+
+    private void UpdateNativeMedia(LibraryEntry[] entries, LibraryEntry[] archived)
+    {
         var id = SelectedHistoryRow?.Entry.Id;
         var query = historySearch.Text.Trim();
-        var archived = library?.Store.Entries(EntryState.History).ToArray() ?? [];
         var rows = archived.Where(e => query.Length == 0 || e.Title.Contains(query, StringComparison.CurrentCultureIgnoreCase) || e.Path.Contains(query, StringComparison.CurrentCultureIgnoreCase)).Select(e => new HistoryRow(e)).ToArray();
         var imageRows = rows.Where(row => !Clothesline.Core.MediaFiles.IsText(row.Entry.Path)).ToArray();
         var textRows = rows.Where(row => Clothesline.Core.MediaFiles.IsText(row.Entry.Path)).ToArray();
@@ -41,7 +49,6 @@ internal sealed partial class Dashboard
         history.SelectedItem = restoredHistory is not null && !Clothesline.Core.MediaFiles.IsText(restoredHistory.Entry.Path) ? restoredHistory : null;
         historyText.SelectedItem = restoredHistory is not null && Clothesline.Core.MediaFiles.IsText(restoredHistory.Entry.Path) ? restoredHistory : null;
         var shelfId = SelectedShelfEntry?.Id;
-        var entries = library?.Store.Entries(EntryState.Shelf).ToArray() ?? [];
         if (!(shelfList.ItemsSource is LibraryEntry[] oldEntries && oldEntries.SequenceEqual(entries)))
         {
             shelfList.ItemsSource = entries;
@@ -49,8 +56,6 @@ internal sealed partial class Dashboard
         }
         shelfEmpty.Visibility = entries.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         historyEmpty.Visibility = rows.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
-        SetDashboardMedia(entries, archived);
-        UpdateCollectionState(); UpdateCapacity(); SendSettingInfo();
     }
     private int DraftCardSize => cardSizePercents[Math.Max(0, cardSize.SelectedIndex)];
     private int DraftCapacityLimit => capacity.SelectedValue is int value ? value : 0;

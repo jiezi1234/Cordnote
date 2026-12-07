@@ -6,6 +6,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
@@ -58,18 +59,28 @@ internal class OverlayWindow : Window
         ObjectDisposedException.ThrowIf(overlayClosed, this);
         var entering = !IsVisible || EntrancePrepared;
         StopMotion();
+        var hwnd = new WindowInteropHelper(this).Handle;
         if (entering)
         {
             EntrancePrepared = true; Opacity = 0;
-            // Every HWND, DPI transition and layout is ready before any member of the row fades in.
-            Native.MoveAndGetScale(this, monitor);
-            Native.Place(this, rect, raise);
-            DesktopLifecycle.FollowForeground(this);
+            if (hwnd == 0 || Native.MonitorFromWindow(hwnd, 0) != monitor.Handle)
+            {
+                Native.MoveAndGetScale(this, monitor);
+                hwnd = new WindowInteropHelper(this).Handle;
+            }
+            if (!Native.GetWindowRect(hwnd, out var beforeShow) || beforeShow.Pixels != rect)
+                Native.Place(this, rect, raise: false);
+            if (DesktopLifecycle.IsCurrent(this) != true) DesktopLifecycle.FollowForeground(this);
             if (!IsVisible) Show();
         }
-        Native.Place(this, rect, raise); UpdateLayout();
+        if (!Native.GetWindowRect(hwnd, out var actual) || actual.Pixels != rect)
+            Native.Place(this, rect, raise);
+        else if (raise)
+            Native.RaiseOverlay(hwnd);
+        if (!IsMeasureValid || !IsArrangeValid || Content is UIElement { IsMeasureValid: false } or UIElement { IsArrangeValid: false })
+            UpdateLayout();
     }
-    internal virtual void RevealPreparedEntrance(AnimationClock? fade)
+    internal virtual void RevealPreparedEntrance(AnimationClock? fade, bool swing = true)
     {
         if (!EntrancePrepared || !IsVisible) return;
         EntrancePrepared = false;
@@ -176,6 +187,7 @@ internal sealed class CardWindow : OverlayWindow
     private bool closed;
     public bool Retiring { get; private set; }
     internal bool MotionRunning => motion.Running || HasAnimatedProperties;
+    internal bool BatchTakeDownPending { get; private set; }
     private string feedback = "";
     private BitmapSource? snapshot;
     private int snapshotWidth, snapshotHeight;
@@ -251,7 +263,7 @@ internal sealed class CardWindow : OverlayWindow
         surface.MouseMove += Move;
         surface.MouseLeftButtonUp += Up;
         surface.LostMouseCapture += (_, _) => { down = null; holdTimer.Stop(); };
-        MouseEnter += (_, _) => { InvalidateSnapshot(); if (!Retiring) StopMotion(); };
+        MouseEnter += (_, _) => { InvalidateSnapshot(); if (!Retiring && !BatchTakeDownPending) StopMotion(); };
         surface.MouseEnter += (_, _) => { if (!Busy && !Item.IsText) { caption.Text = T("单击复制 · 拖动排序或拖出"); caption.ToolTip = caption.Text; InvalidateSnapshot(); } };
         surface.MouseLeave += (_, _) => { InvalidateSnapshot(); if (!Busy && !Item.IsText) { caption.Text = item.Title; caption.ToolTip = item.Title; } };
         var menu = new ContextMenu();
@@ -280,11 +292,11 @@ internal sealed class CardWindow : OverlayWindow
         base.Present(rect, animate && !InteractionActive);
         if (entering && animate && !InteractionActive && !IsMouseOver) motion.Enter();
     }
-    internal override void RevealPreparedEntrance(AnimationClock? fade)
+    internal override void RevealPreparedEntrance(AnimationClock? fade, bool swing = true)
     {
         var entering = EntrancePrepared && IsVisible && !CoveredByPreview;
-        base.RevealPreparedEntrance(fade);
-        if (entering && fade is not null && !Retiring && !closed && !InteractionActive && !IsMouseOver) motion.Enter();
+        base.RevealPreparedEntrance(fade, swing);
+        if (entering && swing && fade is not null && !Retiring && !closed && !InteractionActive && !IsMouseOver) motion.Enter();
     }
     public override void StopMotion() { base.StopMotion(); motion.Stop(); }
     internal void SetStackEmphasis(PixelRect bounds, bool emphasized, bool animate)
@@ -305,15 +317,43 @@ internal sealed class CardWindow : OverlayWindow
         clickTimer.Stop(); holdTimer.Stop(); down = null; surface.ReleaseMouseCapture();
         if (surface.ContextMenu is not null) surface.ContextMenu.IsOpen = false;
     }
-    public void Retire(bool animate)
+    public void Retire(bool animate, TimeSpan? delay = null)
     {
         if (Retiring || closed) return;
         Retiring = true; CancelInteraction(); StopMotion();
-        if (!animate || !IsVisible || !Native.MakeInputTransparent(this)) { Close(); return; }
-        IsHitTestVisible = false; motion.Leave();
-        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(140)) { FillBehavior = FillBehavior.HoldEnd };
+        if (!animate || !IsVisible || !Native.SetInputTransparent(this, true)) { Close(); return; }
+        IsHitTestVisible = false;
+        if (delay is null) motion.Leave();
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(delay is null ? 140 : 125))
+        {
+            BeginTime = delay ?? TimeSpan.Zero, FillBehavior = FillBehavior.HoldEnd
+        };
         fade.Completed += (_, _) => { if (!closed) Close(); };
         BeginAnimation(OpacityProperty, fade);
+    }
+    internal void ParkForBatch(bool animate)
+    {
+        if (!IsVisible) return;
+        CancelInteraction();
+        feedbackTimer.Stop();
+        var opacity = Opacity;
+        StopMotion();
+        if (!animate || opacity <= 0 || !Native.SetInputTransparent(this, true)) { base.Dismiss(); return; }
+        IsHitTestVisible = false;
+        Opacity = opacity;
+        BatchTakeDownPending = true;
+    }
+    internal void FadeForBatchTakeDown(TimeSpan duration)
+    {
+        BeginAnimation(OpacityProperty, new DoubleAnimation(Opacity, 0, duration) { FillBehavior = FillBehavior.HoldEnd });
+    }
+    internal void FinishBatchTakeDown()
+    {
+        if (!BatchTakeDownPending) return;
+        base.Dismiss();
+        BatchTakeDownPending = false;
+        Native.SetInputTransparent(this, false);
+        IsHitTestVisible = true;
     }
     private void Add(ContextMenu menu, string title, Action action)
     {

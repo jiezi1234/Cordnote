@@ -30,6 +30,8 @@ internal sealed partial class LibraryRuntime : IDisposable
     private readonly Dictionary<string, (string Signature, DemoItem Item)> cache = new();
     private readonly CancellationTokenSource closing = new();
     private bool revealPending;
+    private ShelfBatchMotion pendingBatchMotion;
+    private bool checkingHistoryFiles;
     private bool disposed;
     private int fileOperation;
     private (string[] Ids, long ArchivedAt)? shortcutArchive;
@@ -78,7 +80,14 @@ internal sealed partial class LibraryRuntime : IDisposable
         refresh = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         refresh.Tick += (_, _) => { if (shelf.Busy || fileOperation > 0) return; refresh.Stop(); RefreshShelf(revealPending); revealPending = false; };
         maintenance = new DispatcherTimer { Interval = TimeSpan.FromMinutes(1) };
-        maintenance.Tick += (_, _) => { if (!shelf.Busy) { Cleanup(); Collector.RequestRescan(); ScheduleRefresh(false); } };
+        maintenance.Tick += (_, _) =>
+        {
+            if (shelf.Busy) return;
+            Cleanup();
+            Collector.RequestRescan();
+            ScheduleRefresh(false);
+            _ = RefreshHistoryFiles();
+        };
         Collector.Changed += () => ScheduleRefresh(!droppingImages);
         Collector.CaptureAdded += CaptureAdded;
         Collector.Status += Report; clipboard.Status += Report;
@@ -102,7 +111,7 @@ internal sealed partial class LibraryRuntime : IDisposable
     private void RecoverEnvironment()
     {
         if (disposed) return;
-        Collector.RequestRescan(); Desktop?.RetryShortcut(); ScheduleRefresh(false);
+        Collector.RequestRescan(); Desktop?.RetryShortcut(); ScheduleRefresh(false); _ = RefreshHistoryFiles();
     }
     private void RefreshCapacity() => ScheduleRefresh(false);
     public static long Now => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -162,15 +171,38 @@ internal sealed partial class LibraryRuntime : IDisposable
         }
         if (!disposed) Report(T("导入完成，共处理 {0} 个文件。重复内容会合并。", count) + (failures.Count > 0 ? "\n" + T("失败 {0} 个文件。", failures.Count) + "\n" + string.Join("\n", failures.Take(3)) : ""));
     }
-    private void ScheduleRefresh(bool reveal)
+    private void ScheduleRefresh(bool reveal, ShelfBatchMotion batch = ShelfBatchMotion.None)
     {
         if (disposed || dispatcher.HasShutdownStarted) return;
-        dispatcher.BeginInvoke((Action)(() => { if (disposed) return; revealPending |= reveal && Settings.ShowNew; if (!refresh.IsEnabled) refresh.Start(); }));
+        dispatcher.BeginInvoke((Action)(() =>
+        {
+            if (disposed) return;
+            revealPending |= reveal && Settings.ShowNew;
+            if (batch != ShelfBatchMotion.None) pendingBatchMotion = batch;
+            if (!refresh.IsEnabled) refresh.Start();
+        }));
+    }
+    private async Task RefreshHistoryFiles()
+    {
+        if (disposed || checkingHistoryFiles) return;
+        checkingHistoryFiles = true;
+        var cancellation = closing.Token;
+        try
+        {
+            if (await Task.Run(() => Store.RefreshMissing(EntryState.History, cancellation), cancellation) && !disposed)
+                Changed?.Invoke();
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (ObjectDisposedException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception ex) { Report(T("操作未完成：") + ex.Message); }
+        finally { checkingHistoryFiles = false; }
     }
     public void RefreshShelf(bool reveal)
     {
+        var batchMotion = pendingBatchMotion;
+        pendingBatchMotion = ShelfBatchMotion.None;
         Store.EnforceCapacity(Capacity, Now);
-        Store.RefreshMissing();
+        Store.RefreshMissing(EntryState.Shelf);
         var items = new List<DemoItem>();
         foreach (var entry in Store.Entries(EntryState.Shelf))
         {
@@ -208,8 +240,12 @@ internal sealed partial class LibraryRuntime : IDisposable
             }
             catch (Exception ex) { Store.SetError(entry.Id, ex.Message); Store.Archive(entry.Id, Now); }
         }
-        foreach (var id in cache.Keys.Except(items.Select(i => i.EntryId!)).ToArray()) cache.Remove(id);
-        shelf.SetItems(items, reveal); Changed?.Invoke();
+        var retained = items.Select(item => item.EntryId!).ToHashSet();
+        if (shortcutArchive is { } batch) retained.UnionWith(batch.Ids);
+        foreach (var id in cache.Keys.Except(retained).ToArray()) cache.Remove(id);
+        shelf.SetItems(items, reveal, batchMotion);
+        if (batchMotion == ShelfBatchMotion.None) Changed?.Invoke();
+        else dispatcher.BeginInvoke(DispatcherPriority.Background, (Action)(() => { if (!disposed) Changed?.Invoke(); }));
     }
     private static System.Windows.Media.Imaging.BitmapSource? imagePlaceholder;
     private static System.Windows.Media.Imaging.BitmapSource ImagePlaceholder()
@@ -252,7 +288,8 @@ internal sealed partial class LibraryRuntime : IDisposable
         var ordered = entries.Select(e => e.Id).ToArray();
         var ids = anchor is null && scope == ArchiveScope.All ? ordered : BatchSelection.Select(ordered, anchor ?? "", scope);
         var count = Store.ArchiveMany(ids, Now);
-        Report(T("已取下 {0} 个项目到本地历史，原文件保留。", count)); ScheduleRefresh(false);
+        Report(T("已取下 {0} 个项目到本地历史，原文件保留。", count));
+        ScheduleRefresh(false, scope == ArchiveScope.All && count > 1 ? ShelfBatchMotion.Archive : ShelfBatchMotion.None);
     }
     public void ToggleShelfArchive()
     {
@@ -263,7 +300,7 @@ internal sealed partial class LibraryRuntime : IDisposable
             Report(skipped == 0
                 ? T("已重新挂上 {0} 个项目。", restored)
                 : T("已重新挂上 {0} 个项目，有 {1} 个项目无法挂回。", restored, skipped));
-            ScheduleRefresh(restored > 0);
+            ScheduleRefresh(restored > 0, ShelfBatchMotion.Hang);
             return;
         }
         var now = Now;
@@ -275,7 +312,7 @@ internal sealed partial class LibraryRuntime : IDisposable
         }
         shortcutArchive = (ids, now);
         Report(T("已取下 {0} 个项目。再次按快捷键可挂回这批项目。", ids.Length));
-        ScheduleRefresh(false);
+        ScheduleRefresh(false, ShelfBatchMotion.TakeDown);
     }
     internal IDisposable AcquireLease(string path)
     {

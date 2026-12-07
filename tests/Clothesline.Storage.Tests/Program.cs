@@ -124,6 +124,10 @@ using (var store = new LibraryStore(Path.Combine(root, "batch-restore")))
         && store.Entries(EntryState.Shelf).Select(entry => entry.Id).ToHashSet().SetEquals([newcomer.Id, image.Id])
         && store.Find(video.Id)?.State == EntryState.History && store.Find(note.Id)?.State == EntryState.History,
         "batch restore leaves missing files and overflow in history without taking down new captures");
+    Check(!store.RefreshMissing(EntryState.Shelf) && !store.Find(note.Id)!.Missing,
+        "interactive shelf refresh leaves history file checks to maintenance");
+    Check(store.RefreshMissing(EntryState.History) && store.Find(note.Id)!.Missing && !store.RefreshMissing(EntryState.History),
+        "history maintenance reports only changed availability");
 }
 using (var store = new LibraryStore(Path.Combine(root, "editor-library")))
 {

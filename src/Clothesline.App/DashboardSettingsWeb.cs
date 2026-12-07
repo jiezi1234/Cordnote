@@ -56,6 +56,7 @@ internal sealed partial class Dashboard
         webConnected = false;
         StopShortcutRecording();
         settingsWeb.Visibility = Visibility.Collapsed;
+        UpdateNativeMedia(mediaShelf, mediaHistory);
         SetNativePanels(Visibility.Visible);
         settingsLoaded.TrySetResult(false);
     }
@@ -126,7 +127,7 @@ internal sealed partial class Dashboard
                     webConnected = true;
                     PostSettings(new { type = "init", lang = UiText.Language, browse = T("选择…"), groups = settingsGroups.Select(g => new {
                         id = g.Id, title = g.Title, fields = g.Fields.Select(f => new { id = f.Id, label = f.Label, help = f.Help, kind = f.Kind, choices = f.Choices }) }) });
-                    SendSettingsDraft(); SendSettingInfo(); SendDashboardMedia();
+                    SendSettingsDraft(); SendSettingInfo(); _ = SendDashboardMedia();
                     break;
                 case "mounted":
                     SetNativePanels(Visibility.Collapsed);

@@ -19,11 +19,14 @@ internal sealed partial class ShelfController : IDisposable
     private readonly RopeWindow rope = new();
     private readonly List<CardWindow> cards = new();
     private readonly HashSet<CardWindow> retiring = new();
+    private readonly Dictionary<string, CardWindow> parkedBatchCards = new();
     private readonly Func<bool> systemMotion;
     private bool reduceMotion, disposed;
     private readonly RevealGate gate = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly DispatcherTimer timer;
+    private DispatcherTimer? batchEntrance;
+    private DispatcherTimer? batchTakeDown;
     private MonitorInfo? activeMonitor;
     private PixelRect shelfArea;
     private double scale = 1;
@@ -73,8 +76,9 @@ internal sealed partial class ShelfController : IDisposable
     internal void RefreshMotion()
     {
         if (disposed || MotionAllowed) return;
+        if (batchEntrance?.IsEnabled == true) Present();
         hoverPreview.StopMotion(); textHover.StopMotion();
-        rope.StopMotion(); foreach (var card in cards) card.StopMotion(); CloseRetiring();
+        rope.StopMotion(); foreach (var card in cards) card.StopMotion(); CloseRetiring(); FinishBatchTakeDown();
         if (localReorder is { RevealingCards: false } reorder) RenderLocalReorder(reorder, reorder.Cursor, reorder.Ending);
         else if (previewCards.Count > 0) RenderIncomingGap();
     }
@@ -94,24 +98,77 @@ internal sealed partial class ShelfController : IDisposable
         cardScale = percent / 100.0; Prepare(activeMonitor ?? Native.MonitorAt(Native.Cursor));
         if (presented) Present();
     }
-    public void SetItems(System.Collections.Generic.IEnumerable<DemoItem> items, bool reveal)
+    public void SetItems(IEnumerable<DemoItem> items, bool reveal, ShelfBatchMotion batch = ShelfBatchMotion.None)
     {
         var desired = items.ToArray();
-        if (cards.Select(c => c.Item).SequenceEqual(desired)) { if (reveal && !presented) Toggle(); return; }
+        var hang = batch == ShelfBatchMotion.Hang;
+        if (cards.Select(c => c.Item).SequenceEqual(desired))
+        {
+            if (hang) CloseParkedBatchCards();
+            if (reveal && !presented) Show(hang);
+            return;
+        }
         ResetShelfHover();
         var wasVisible = presented;
-        var previous = cards.ToDictionary(c => c.Item.EntryId ?? c.Item.Path);
+        var previous = cards.ToDictionary(c => CardKey(c.Item));
+        var next = desired.ToDictionary(CardKey);
+        var takeDown = batch == ShelfBatchMotion.TakeDown;
+        if (takeDown) CloseParkedBatchCards();
+        var departing = (takeDown || batch == ShelfBatchMotion.Archive) && presented && MotionAllowed
+            ? VisibleRow().Where(item => item.Card.IsVisible && !next.ContainsKey(CardKey(item.Card.Item)))
+                .OrderBy(item => item.Rect.X).Select(item => item.Card).ToArray()
+            : [];
+        var exitOrder = departing.Select((card, index) => (card, index)).ToDictionary(pair => pair.card, pair => pair.index);
         foreach (var card in cards)
-            if (!desired.Contains(card.Item)) Retire(card, !desired.Any(item => (item.EntryId ?? item.Path) == (card.Item.EntryId ?? card.Item.Path)));
+        {
+            var key = CardKey(card.Item);
+            var stays = next.TryGetValue(key, out var replacement);
+            if (stays && replacement == card.Item) continue;
+            var stagger = exitOrder.TryGetValue(card, out var index);
+            if (takeDown && !stays)
+            {
+                parkedBatchCards.Add(key, card);
+                card.ParkForBatch(stagger);
+            }
+            else Retire(card, !stays, stagger ? ShelfPresentation.BatchDelay(index, departing.Length) : null);
+        }
         cards.Clear(); if (reveal) page = 0;
         foreach (var item in desired)
         {
-            if (previous.TryGetValue(item.EntryId ?? item.Path, out var existing) && existing.Item == item) cards.Add(existing);
+            if (previous.TryGetValue(CardKey(item), out var existing) && existing.Item == item) cards.Add(existing);
+            else if (TryReuseParkedCard(item, out var parked)) cards.Add(parked!);
             else AddCard(item);
         }
+        if (hang) CloseParkedBatchCards();
         if (cards.Count == 0 && wasVisible) gate.Show(clock.ElapsedMilliseconds);
-        if (wasVisible) Present();
-        else if (reveal) Toggle();
+        if (wasVisible) Present(hang);
+        else if (reveal) Show(hang);
+        if (takeDown)
+        {
+            var pending = new Queue<CardWindow>(departing.Where(card => card.BatchTakeDownPending));
+            if (pending.Count > 0) batchTakeDown = ShelfPresentation.QueueBatchTakeDown(pending, UpdateEmptyHint);
+        }
+    }
+    private static string CardKey(DemoItem item) => item.EntryId ?? item.Path;
+    private bool TryReuseParkedCard(DemoItem item, out CardWindow? card)
+    {
+        if (!parkedBatchCards.Remove(CardKey(item), out card)) return false;
+        if (card.Item == item) { card.FinishBatchTakeDown(); return true; }
+        card.Close();
+        return false;
+    }
+    private void UpdateEmptyHint() => rope.ShowEmptyHint = cards.Count == 0 && !parkedBatchCards.Values.Any(card => card.IsVisible);
+    private void FinishBatchTakeDown()
+    {
+        batchTakeDown?.Stop(); batchTakeDown = null;
+        foreach (var card in parkedBatchCards.Values) card.FinishBatchTakeDown();
+        UpdateEmptyHint();
+    }
+    private void CloseParkedBatchCards()
+    {
+        batchTakeDown?.Stop(); batchTakeDown = null;
+        foreach (var card in parkedBatchCards.Values) card.Close();
+        parkedBatchCards.Clear();
     }
     private void AddCard(DemoItem item)
     {
@@ -133,7 +190,7 @@ internal sealed partial class ShelfController : IDisposable
     }
     public void ResetSamples()
     {
-        Hide();
+        Hide(); CloseParkedBatchCards();
         foreach (var card in cards) card.Close();
         cards.Clear();
         foreach (var item in DemoAssets.Create())
@@ -148,13 +205,14 @@ internal sealed partial class ShelfController : IDisposable
         if (presented) { Hide(); return; }
         Show();
     }
-    public void Show()
+    public void Show() => Show(false);
+    private void Show(bool stagger)
     {
         if (CardInteractionBusy || SessionBlocked) return;
         if (presented) { gate.Show(clock.ElapsedMilliseconds); return; }
         var monitor = Native.MonitorAt(Native.Cursor);
         if (SuppressFullscreen && Native.IsFullscreen(monitor)) { Status?.Invoke(T("当前显示器为全屏窗口，已暂缓显示。")); return; }
-        Prepare(monitor); gate.Show(clock.ElapsedMilliseconds); Present();
+        Prepare(monitor); gate.Show(clock.ElapsedMilliseconds); Present(stagger);
     }
     public void Hide() { gate.Hide(); Dismiss(); }
     public void HideFromShortcut() { if (!CardInteractionBusy) Hide(); }
@@ -167,11 +225,11 @@ internal sealed partial class ShelfController : IDisposable
         if (cards.Count == 0 && presented) gate.Show(clock.ElapsedMilliseconds);
         if (presented) Present();
     }
-    private void Retire(CardWindow card, bool animate)
+    private void Retire(CardWindow card, bool animate, TimeSpan? delay = null)
     {
         if (retiring.Count >= Math.Max(1, DisplayCapacity)) retiring.First().Close();
         retiring.Add(card); card.Closed += (_, _) => retiring.Remove(card);
-        card.Retire(animate && presented && MotionAllowed);
+        card.Retire(animate && presented && MotionAllowed, delay);
     }
     private void CloseRetiring() { foreach (var card in retiring.ToArray()) card.Close(); retiring.Clear(); }
     private void Prune()
@@ -208,16 +266,17 @@ internal sealed partial class ShelfController : IDisposable
         else if (!gate.Visible && presented) Dismiss();
         TrackHoverPreview(now, cursor, Native.GetAsyncKeyState(1) < 0 || Native.GetAsyncKeyState(2) < 0 || Native.GetAsyncKeyState(4) < 0, Native.GetAsyncKeyState(0x1B) < 0);
     }
-    private void Present()
+    private void Present(bool stagger = false)
     {
+        batchEntrance?.Stop(); batchEntrance = null;
         ResetShelfHover();
         var watch = Stopwatch.StartNew();
         var monitor = activeMonitor ?? Native.MonitorAt(Native.Cursor);
         var cover = localReorder is not null && dropTarget.IsVisible ? dropTarget : null;
         Prepare(monitor);
-        rope.ShowEmptyHint = cards.Count == 0;
+        UpdateEmptyHint();
         var placements = new List<(OverlayWindow Window, PixelRect Bounds)>
-        { (rope, new PixelRect(monitor.WorkArea.X, monitor.WorkArea.Y, monitor.WorkArea.Width, (int)((cards.Count == 0 ? 100 : 70) * scale))) };
+        { (rope, new PixelRect(monitor.WorkArea.X, monitor.WorkArea.Y, monitor.WorkArea.Width, (int)(100 * scale))) };
         if (cards.Count == 0)
         {
             page = 0;
@@ -236,17 +295,29 @@ internal sealed partial class ShelfController : IDisposable
                     if (cover is not null && localReorder is { RevealingCards: false }) CoverPreviewCard(card);
                     placements.Add((card, rect));
                 }
-                else card.Dismiss();
+                else if (card.IsVisible) card.Dismiss();
             }
             shelfArea = new PixelRect(monitor.WorkArea.X, monitor.WorkArea.Y, monitor.WorkArea.Width,
                 row.Max(pair => pair.Rect.Bottom) - monitor.WorkArea.Y + (int)(14 * scale));
         }
-        ShelfPresentation.Present(placements, monitor, MotionAllowed, cover);
+        var animate = MotionAllowed;
+        var pending = stagger && animate && cover is null
+            ? placements.Where(pair => pair.Window is CardWindow { IsVisible: false }).OrderBy(pair => pair.Bounds.X).ToArray()
+            : [];
+        if (pending.Length > 0) placements.RemoveAll(pair => pair.Window is CardWindow { IsVisible: false });
+        ShelfPresentation.Present(placements, monitor, animate, cover);
+        if (pending.Length > 0) batchEntrance = ShelfPresentation.QueueBatchEntrance(pending, monitor);
         textHover.Resume(monitor);
         hoverPreview.Resume(monitor);
         presented = true; LastShowMilliseconds = watch.Elapsed.TotalMilliseconds;
     }
-    private void Dismiss() { ResetShelfHover(); textHover.Hide(); hoverPreview.Hide(); HideDropTarget(); rope.Dismiss(); foreach (var card in cards) card.Dismiss(); CloseRetiring(); presented = false; }
+    private void Dismiss()
+    {
+        batchEntrance?.Stop(); batchEntrance = null;
+        ResetShelfHover(); textHover.Hide(); hoverPreview.Hide(); HideDropTarget(); rope.Dismiss();
+        foreach (var card in cards) if (card.IsVisible) card.Dismiss();
+        CloseRetiring(); FinishBatchTakeDown(); presented = false;
+    }
     internal void ResetEnvironment(bool recover)
     {
         if (disposed) return;
@@ -277,9 +348,10 @@ internal sealed partial class ShelfController : IDisposable
     private void DisplaysChanged(object? sender, EventArgs e) => timer.Dispatcher.BeginInvoke((Action)(() => { if (disposed) return; ResetEnvironment(true); Status?.Invoke(T("显示器布局已变化，已重置晾衣绳位置。")); }));
     public void Dispose()
     {
-        disposed = true; timer.Stop(); SystemEvents.DisplaySettingsChanged -= DisplaysChanged; SystemParameters.StaticPropertyChanged -= SystemMotionChanged;
+        disposed = true; timer.Stop(); batchEntrance?.Stop(); batchEntrance = null;
+        SystemEvents.DisplaySettingsChanged -= DisplaysChanged; SystemParameters.StaticPropertyChanged -= SystemMotionChanged;
         SystemEvents.PowerModeChanged -= PowerChanged; SystemEvents.SessionSwitch -= SessionChanged;
-        ResetShelfHover(); CloseRetiring();
+        ResetShelfHover(); CloseRetiring(); CloseParkedBatchCards();
         hoverPreview.Dispose(); textHover.Dispose();
         CancelLocalReorder(); dropTarget.Close();
         foreach (var card in cards) card.Close(); rope.Close();

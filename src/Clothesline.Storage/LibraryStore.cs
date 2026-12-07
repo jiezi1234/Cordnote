@@ -41,6 +41,7 @@ public sealed partial class LibraryStore : IDisposable
     private readonly SqliteConnection db;
     private readonly object gate = new();
     public string Root { get; }
+    private const string EntryColumns = "Id,Path,Title,Ownership,Source,Hash,State,AddedAt,ArchivedAt,Missing,Error";
     public string ManagedFolder => System.IO.Path.Combine(Root, "Images");
     public LibraryStore(string root)
     {
@@ -166,16 +167,28 @@ public sealed partial class LibraryStore : IDisposable
     {
         lock (gate)
         {
-            using var command = Command("SELECT Id,Path,Title,Ownership,Source,Hash,State,AddedAt,ArchivedAt,Missing,Error FROM Items" +
+            using var command = Command("SELECT " + EntryColumns + " FROM Items" +
                 (state is null ? "" : " WHERE State=$state") + (state == EntryState.Shelf
                     ? " ORDER BY (SELECT Position FROM ShelfOrder WHERE EntryId=Items.Id) IS NOT NULL, (SELECT Position FROM ShelfOrder WHERE EntryId=Items.Id), AddedAt DESC, rowid DESC"
                     : " ORDER BY AddedAt DESC, rowid DESC"), state is null ? [] : ["$state", (int)state]);
             using var reader = command.ExecuteReader(); var rows = new List<LibraryEntry>();
-            while (reader.Read()) rows.Add(new(reader.GetString(0), reader.GetString(1), reader.GetString(2), (Ownership)reader.GetInt32(3), reader.GetString(4), reader.GetString(5), (EntryState)reader.GetInt32(6), reader.GetInt64(7), reader.IsDBNull(8) ? null : reader.GetInt64(8), reader.GetBoolean(9), reader.GetString(10)));
+            while (reader.Read()) rows.Add(ReadEntry(reader));
             return rows;
         }
     }
-    public LibraryEntry? Find(string id) => Entries().FirstOrDefault(e => e.Id == id);
+    public LibraryEntry? Find(string id)
+    {
+        lock (gate)
+        {
+            using var command = Command("SELECT " + EntryColumns + " FROM Items WHERE Id=$id", "$id", id);
+            using var reader = command.ExecuteReader();
+            return reader.Read() ? ReadEntry(reader) : null;
+        }
+    }
+    private static LibraryEntry ReadEntry(SqliteDataReader reader) => new(
+        reader.GetString(0), reader.GetString(1), reader.GetString(2), (Ownership)reader.GetInt32(3),
+        reader.GetString(4), reader.GetString(5), (EntryState)reader.GetInt32(6), reader.GetInt64(7),
+        reader.IsDBNull(8) ? null : reader.GetInt64(8), reader.GetBoolean(9), reader.GetString(10));
     public const string OriginalSource = "EditOriginal";
     public bool HasOriginalDependents(string id)
     { lock (gate) return Convert.ToInt64(Scalar("SELECT (SELECT COUNT(*) FROM EditOrigins WHERE OriginalId=$id) + (SELECT COUNT(*) FROM ImageEdits WHERE OriginalId=$id)", "$id", id)) > 0; }
@@ -309,9 +322,32 @@ public sealed partial class LibraryStore : IDisposable
             EnforceCapacity(capacity, now); transaction.Commit(); return true;
         }
     }
-    public void RefreshMissing()
+    public bool RefreshMissing(EntryState? state = null, CancellationToken cancellation = default)
     {
-        lock (gate) foreach (var entry in Entries()) Execute("UPDATE Items SET Missing=$missing WHERE Id=$id", "$missing", !File.Exists(entry.Path), "$id", entry.Id);
+        cancellation.ThrowIfCancellationRequested();
+        var changes = new List<LibraryEntry>();
+        foreach (var entry in Entries(state))
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var missing = !File.Exists(entry.Path);
+            if (entry.Missing != missing) changes.Add(entry);
+        }
+        if (changes.Count == 0) return false;
+
+        lock (gate)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            using var transaction = db.BeginTransaction();
+            var changed = 0;
+            foreach (var entry in changes)
+                changed += Execute("""
+                    UPDATE Items SET Missing=$missing WHERE Id=$id AND Path=$path AND State=$state
+                        AND AddedAt=$added AND ArchivedAt IS $archived AND Missing=$previous
+                    """, "$missing", !entry.Missing, "$id", entry.Id, "$path", entry.Path, "$state", (int)entry.State,
+                    "$added", entry.AddedAt, "$archived", entry.ArchivedAt, "$previous", entry.Missing);
+            transaction.Commit();
+            return changed > 0;
+        }
     }
     public void SetError(string id, string message) { lock (gate) Execute("UPDATE Items SET Error=$error WHERE Id=$id", "$id", id, "$error", message); }
     private void RemoveItem(string id, long now)
