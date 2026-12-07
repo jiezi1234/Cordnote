@@ -181,12 +181,15 @@ internal sealed partial class Dashboard
         double left, top;
         if (bounds.Width > 0 && bounds.Height > 0)
         {
-            var targetWidth = bounds.Width + 16; var targetHeight = bounds.Height + 16;
+            // The page's symmetric padding gives the transformed card and shadow room inside the WebView.
+            var targetWidth = bounds.Right + bounds.Left; var targetHeight = bounds.Bottom + bounds.Top;
             if (Math.Abs(slot.Card.Width - targetWidth) > .5) slot.Card.Width = targetWidth;
             if (Math.Abs(slot.Card.Height - targetHeight) > .5) slot.Card.Height = targetHeight;
             left = anchor.X - (bounds.Left + bounds.Width / 2);
             top = anchor.Y - 16 - (bounds.Top + bounds.Height);
-            var minLeft = 8 - bounds.Left; var maxLeft = overlayWidth - 8 - bounds.Left - bounds.Width;
+            const double horizontalClearance = 28; // The card translates by up to 20 CSS pixels as it tilts.
+            var minLeft = horizontalClearance - bounds.Left;
+            var maxLeft = overlayWidth - horizontalClearance - bounds.Right;
             left = maxLeft >= minLeft ? Math.Clamp(left, minLeft, maxLeft) : minLeft;
             top = Math.Max(8 - bounds.Top, top);
         }
@@ -261,5 +264,7 @@ internal sealed partial class Dashboard
         if (githubCard is { } slot) UpdateCardPointer(slot, position, slot.LinkBounds);
     }
     internal Task<string> GithubCardTransformForDiagnostics() => githubCard?.Card.CardTransformAsync() ?? Task.FromResult("");
+    internal Task<bool> GithubCardFitsViewportForDiagnostics() => githubCard?.Card.CardFitsViewportAsync() ?? Task.FromResult(false);
+    internal Task<bool> CaptureGithubCardForDiagnostics(string path) => githubCard?.Card.CaptureAsync(path) ?? Task.FromResult(false);
     internal Point GithubCardScreenCenter => githubCard is null ? default : githubCard.Card.PointToScreen(new Point(githubCard.Card.CardBounds.Left + githubCard.Card.CardBounds.Width / 2, githubCard.Card.CardBounds.Top + githubCard.Card.CardBounds.Height / 2));
 }

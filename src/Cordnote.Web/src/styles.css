@@ -5,7 +5,7 @@
 @source "../build.mjs";
 html, body, #root { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
 body { font-family: "Segoe UI Variable Text", "Segoe UI", "Microsoft YaHei UI", sans-serif; }
-#github-host { position: static; display: block; width: 336px; height: auto; padding: 8px; }
+#github-host { position: static; display: block; width: max-content; padding: 28px 44px; }
 .github-component { display: block; }
 .cordnote-hide { display: none !important; }
 .cordnote-card {

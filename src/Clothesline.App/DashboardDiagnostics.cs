@@ -135,6 +135,11 @@ internal static class DashboardDiagnostics
                 await Task.Delay(350);
                 var edgeTransform = await dashboard.GithubCardTransformForDiagnostics();
                 Check("github-card-follows-pointer-with-original-transform", centerTransform.Length > 0 && edgeTransform.Length > 0 && centerTransform != edgeTransform);
+                Check("github-card-fits-webview-at-right-tilt", await dashboard.GithubCardFitsViewportForDiagnostics());
+                await dashboard.CaptureGithubCardForDiagnostics(Path.Combine(directory, "github-card-right.png"));
+                dashboard.UpdateGithubPointerForDiagnostics(new Point(githubBounds.Left + 1, githubBounds.Bottom - 1));
+                await Task.Delay(350);
+                Check("github-card-fits-webview-at-left-tilt", await dashboard.GithubCardFitsViewportForDiagnostics());
                 dashboard.CloseGithubCardForDiagnostics();
                 githubLink.RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
                 await Task.Delay(150);

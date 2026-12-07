@@ -125,19 +125,33 @@ internal sealed class GreatUIHoverCard : WebView2CompositionControl
         catch { return ""; }
     }
 
+    internal async Task<bool> CardFitsViewportAsync()
+    {
+        if (await Task.WhenAny(ready.Task, Task.Delay(6000)) != ready.Task || CoreWebView2 is null) return false;
+        try
+        {
+            return await CoreWebView2.ExecuteScriptAsync("""
+                (() => {
+                    const box = document.querySelector('.cordnote-card')?.getBoundingClientRect();
+                    return !!box && box.width > 0 && box.height > 0 && box.left >= 0 && box.top >= 0
+                        && box.right <= innerWidth && box.bottom <= innerHeight;
+                })()
+                """) == "true";
+        }
+        catch { return false; }
+    }
+
     internal async Task<bool> CaptureAsync(string path)
     {
         try
         {
-            if (await Task.WhenAny(ready.Task, Task.Delay(6000)) != ready.Task) { State = "capture-timeout"; return false; }
-            if (CoreWebView2 is null) { State = "no-webview"; return false; }
+            if (await Task.WhenAny(ready.Task, Task.Delay(6000)) != ready.Task || CoreWebView2 is null) return false;
             using var stream = File.Create(path);
             var capture = CoreWebView2.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png, stream);
-            if (await Task.WhenAny(capture, Task.Delay(4000)) != capture) { State = "capture-timeout"; return false; }
+            if (await Task.WhenAny(capture, Task.Delay(4000)) != capture) return false;
             await capture;
-            State = "captured";
             return true;
         }
-        catch (Exception ex) { State = "capture-failed: " + ex.Message; return false; }
+        catch { return false; }
     }
 }
