@@ -14,6 +14,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Clothesline.Core;
 using Clothesline.Storage;
+using Microsoft.Web.WebView2.Core;
 
 namespace Clothesline.App;
 
@@ -32,7 +33,38 @@ internal static class DashboardDiagnostics
                 using var shelf = new ShelfController();
                 using var runtime = new LibraryRuntime(shelf, Path.Combine(directory, "library-" + Guid.NewGuid().ToString("N")));
                 runtime.ApplySettings(runtime.Settings with { Capacity = 25, ClipboardEnabled = false }, false);
-                dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true }; dashboard.Show(); dashboard.UpdateLayout();
+                dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true };
+                var githubWeb = UiAccessibility.Descendants((DependencyObject)dashboard.Content).OfType<GreatUIHoverCard>().Single();
+                var contributionRequests = 0;
+                githubWeb.CoreWebView2InitializationCompleted += (_, e) =>
+                {
+                    if (!e.IsSuccess) return;
+                    var core = githubWeb.CoreWebView2;
+                    core.AddWebResourceRequestedFilter("https://github-contributions-api.jogruber.de/v4/*", CoreWebView2WebResourceContext.All,
+                        CoreWebView2WebResourceRequestSourceKinds.All);
+                    core.WebResourceRequested += (_, request) =>
+                    {
+                        var responseNumber = ++contributionRequests;
+                        var json = JsonSerializer.SerializeToUtf8Bytes(new
+                        {
+                            contributions = new[] { new { date = DateTime.Now.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture), count = responseNumber * 11, level = 1 } }
+                        });
+                        request.Response = core.Environment.CreateWebResourceResponse(new MemoryStream(json, false),
+                            responseNumber == 3 ? 503 : 200, responseNumber == 3 ? "Service Unavailable" : "OK",
+                            "Content-Type: application/json\r\nAccess-Control-Allow-Origin: *");
+                    };
+                };
+                dashboard.Show(); dashboard.UpdateLayout();
+                async Task<bool> GithubShowsContributions(int total)
+                {
+                    var value = JsonSerializer.Serialize($"{total} contributions in");
+                    for (var i = 0; i < 40; i++)
+                    {
+                        if (await githubWeb.CoreWebView2.ExecuteScriptAsync($"document.querySelector('.cordnote-card')?.textContent.includes({value}) === true") == "true") return true;
+                        await Task.Delay(50);
+                    }
+                    return false;
+                }
                 TControl Named<TControl>(string name) where TControl : FrameworkElement { dashboard.UpdateLayout(); return UiAccessibility.Descendants(dashboard).OfType<TControl>().Single(c => AutomationProperties.GetName(c) == T(name)); }
                 Button Action(string title)
                 {
@@ -124,6 +156,7 @@ internal static class DashboardDiagnostics
                 await Task.Delay(150);
                 Check("github-card-opens-on-hover", dashboard.GithubCardOpen);
                 await Task.WhenAny(dashboard.GithubCardReady, Task.Delay(8000));
+                Check("github-contributions-load-on-first-panel-open", await GithubShowsContributions(11) && contributionRequests == 1);
                 await Task.Delay(1500);
                 checks.Add(new { name = "github-card-state-before-capture", passed = true, state = dashboard.GithubCardState });
                 checks.Add(new { name = "github-card-position", passed = true, bounds = dashboard.GithubCardBounds, position = dashboard.GithubCardPosition, link = githubBounds });
@@ -167,6 +200,7 @@ internal static class DashboardDiagnostics
                 dashboard.CheckGithubHoverForDiagnostics(outsideWindow, 3100);
                 dashboard.CheckGithubHoverForDiagnostics(outsideWindow, 3320);
                 Check("github-card-closes-after-leaving-window", !dashboard.GithubCardOpen);
+                Check("github-card-hover-does-not-refresh-contributions", contributionRequests == 1);
 
                 githubLink.RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
                 dashboard.Hide();
@@ -178,6 +212,7 @@ internal static class DashboardDiagnostics
                 dashboard.CheckGithubHoverForDiagnostics(outsideWindow, 4220);
                 Check("github-card-closes-after-dashboard-reopens", !dashboard.GithubCardOpen);
                 dashboard.CloseGithubCardForDiagnostics();
+                Check("reopening-panel-refreshes-github-contributions-once", await GithubShowsContributions(22) && contributionRequests == 2);
                 dashboard.ShowAppearance();
                 Check("tray-focuses-appearance", await Web("document.activeElement.id") == JsonSerializer.Serialize("cardSize"));
                 dashboard.ShowShelfList();
@@ -321,7 +356,12 @@ internal static class DashboardDiagnostics
                 var button = Action("保存设置"); var bounds = button.TransformToAncestor((FrameworkElement)dashboard.Content).TransformBounds(new Rect(0, 0, button.ActualWidth, button.ActualHeight));
                 Check("save-remains-inside-small-window", bounds.Left >= 0 && bounds.Bottom <= ((FrameworkElement)dashboard.Content).ActualHeight && bounds.Right <= ((FrameworkElement)dashboard.Content).ActualWidth);
                 await Task.Delay(400); // Wait for WebView2 to present the resized surface.
-                Capture(dashboard, Path.Combine(directory, "dashboard-small.png")); dashboard.Close(); dashboard = null;
+                Capture(dashboard, Path.Combine(directory, "dashboard-small.png"));
+                dashboard.Hide(); dashboard.Show(); dashboard.UpdateLayout();
+                for (var i = 0; i < 40 && contributionRequests < 3; i++) await Task.Delay(50);
+                await Task.Delay(200);
+                Check("failed-github-refresh-keeps-last-available-data", contributionRequests == 3 && await GithubShowsContributions(22));
+                dashboard.Close(); dashboard = null;
                 foreach (var locale in UiText.Languages)
                 {
                     UiText.Language = locale.Code;

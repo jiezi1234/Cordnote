@@ -16,14 +16,41 @@ declare global { interface Window {
 } }
 
 const mode = window.cordnoteMode === "donate" || new URLSearchParams(window.location.search).get("mode") === "donate" ? "donate" : "github";
+const githubUsername = "jiezi1234";
+type Contribution = { date: string; count: number; level: number };
 
 function App() {
   const container = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [contributions, setContributions] = useState<Contribution[]>([]);
+  const year = new Date().getFullYear();
+  const totalContributions = contributions.reduce((sum, day) => day.date.startsWith(`${year}-`) ? sum + day.count : sum, 0);
   const post = (message: unknown) => window.chrome?.webview?.postMessage(message);
   useEffect(() => {
+    let pendingRefresh: AbortController | undefined;
+    const refreshContributions = async () => {
+      if (mode !== "github") return;
+      pendingRefresh?.abort();
+      const request = new AbortController();
+      pendingRefresh = request;
+      try {
+        const response = await fetch(`https://github-contributions-api.jogruber.de/v4/${githubUsername}`, {
+          cache: "no-store", signal: request.signal,
+        });
+        if (!response.ok) return;
+        const data = await response.json() as { contributions?: Contribution[] };
+        if (!request.signal.aborted && Array.isArray(data.contributions)
+          && data.contributions.every(day => day && typeof day.date === "string" && Number.isFinite(day.count) && Number.isFinite(day.level))) {
+          setContributions(data.contributions);
+        }
+      } catch { /* Keep the last successfully loaded contribution history. */ }
+    };
     const onMessage = (event: MessageEvent) => {
       const message = event.data as { type?: string; open?: boolean; x?: number; y?: number } | undefined;
+      if (message?.type === "refresh-contributions") {
+        void refreshContributions();
+        return;
+      }
       if (message?.type === "card-open") {
         setOpen(message.open === true);
         return;
@@ -41,6 +68,7 @@ function App() {
       }));
     };
     window.chrome?.webview?.addEventListener("message", onMessage);
+    if (!window.chrome?.webview) void refreshContributions();
     const measureTimer = setTimeout(() => {
       const card = document.querySelector<HTMLElement>(".cordnote-card");
       if (card) {
@@ -61,6 +89,7 @@ function App() {
       post({ type: "ready" });
     }, 600);
     return () => {
+      pendingRefresh?.abort();
       clearTimeout(measureTimer);
       window.chrome?.webview?.removeEventListener("message", onMessage);
     };
@@ -68,8 +97,9 @@ function App() {
   return <div id="github-host" ref={container}>
     {mode === "donate"
       ? <DonationCard image={__DONATE_QR__} popoverClassName="cordnote-card" open={open} />
-      : <GithubCard username="jiezi1234" name="jiezi1234" avatarUrl={__AVATAR__}
-        text={window.cordnoteLabel || "Follow me on"} linkText="GitHub" year={new Date().getFullYear()}
+      : <GithubCard username={githubUsername} name={githubUsername} avatarUrl={__AVATAR__}
+        text={window.cordnoteLabel || "Follow me on"} linkText="GitHub" year={year}
+        contributionsData={contributions} totalContributions={totalContributions}
         themeScheme="blue" className="github-component" labelClassName="cordnote-hide" linkClassName="cordnote-hide" popoverClassName="cordnote-card" maxDays={56} open={open} />}
   </div>;
 }

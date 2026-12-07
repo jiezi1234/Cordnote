@@ -15,6 +15,7 @@ internal sealed class GreatUIHoverCard : WebView2CompositionControl
     private readonly string mode;
     private readonly TaskCompletionSource ready = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool initialized;
+    private bool refreshPending;
     private bool? pendingOpen;
     private Point pendingPointer;
     internal Task Ready => ready.Task;
@@ -60,6 +61,7 @@ internal sealed class GreatUIHoverCard : WebView2CompositionControl
                         ready.TrySetResult();
                         if (pendingOpen is bool open) PostOpen(open);
                         PostPointer(pendingPointer);
+                        if (refreshPending) RefreshContributions();
                         break;
                     case "script-start": State = "script-start"; break;
                     case "script-error": State = "script-error: " + (message.RootElement.TryGetProperty("message", out var text) ? text.GetString() : ""); break;
@@ -86,6 +88,15 @@ internal sealed class GreatUIHoverCard : WebView2CompositionControl
             State = "init-failed: " + ex.Message;
             ready.TrySetResult();
         }
+    }
+
+    internal void RefreshContributions()
+    {
+        if (mode != GithubMode) return;
+        refreshPending = State != "ready";
+        if (refreshPending) return;
+        try { CoreWebView2?.PostWebMessageAsJson("""{"type":"refresh-contributions"}"""); }
+        catch { }
     }
 
     internal void SetOpen(bool open)

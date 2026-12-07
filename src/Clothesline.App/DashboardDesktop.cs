@@ -119,7 +119,17 @@ internal sealed partial class Dashboard
         Grid.SetRow(saveBar, 2); desk.Children.Add(saveBar);
 
         githubCard = CreateGithubCard(links, github, desk);
-        IsVisibleChanged += (_, _) => { if (!IsVisible) CloseGithubCard(); };
+        var panelOpen = false;
+        void UpdateGithubCardVisibility()
+        {
+            var show = IsVisible && WindowState != WindowState.Minimized;
+            if (show == panelOpen) return;
+            panelOpen = show;
+            if (show) githubCard?.Card.RefreshContributions();
+            else CloseGithubCard();
+        }
+        IsVisibleChanged += (_, _) => UpdateGithubCardVisibility();
+        StateChanged += (_, _) => UpdateGithubCardVisibility();
         Closed += (_, _) => CloseGithubCard();
         Loaded += async (_, _) => await StartSettingsWeb();
         Closed += (_, _) => { webClosed = true; mediaClosing.Cancel(); settingsWeb.Dispose(); mediaClosing.Dispose(); };
