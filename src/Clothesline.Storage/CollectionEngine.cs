@@ -208,7 +208,10 @@ public sealed partial class CollectionEngine : IDisposable
         try
         {
             var now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            if (store.Entries().Any(e => e.Source != LibraryStore.OriginalSource && e.Hash == hash && now - e.AddedAt < 5000 && !e.Missing)) return false;
+            var duplicate = text is not null
+                ? store.HasCapturedText(hash, text)
+                : store.Entries().Any(e => e.Source != LibraryStore.OriginalSource && e.Hash == hash && now - e.AddedAt < 5000 && !e.Missing);
+            if (duplicate) return false;
             var used = Directory.EnumerateFiles(store.ManagedFolder).Sum(p => new FileInfo(p).Length);
             if (used + png.Length > limit) { Status?.Invoke(T("自管内容空间不足，请增加上限或清理历史后重试。")); return false; }
             var id = Guid.NewGuid().ToString("N"); var path = Path.Combine(store.ManagedFolder, $"clip-{DateTime.UtcNow:yyyyMMdd-HHmmss}-{id}" + (text is null ? ".png" : ".txt"));

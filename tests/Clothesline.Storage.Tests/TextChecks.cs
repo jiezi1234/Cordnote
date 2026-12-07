@@ -81,10 +81,47 @@ internal static class TextChecks
             using var recovered = new LibraryStore(root);
             check(TextContent.Read(path) == saved && recovered.Find(id)!.Hash == TextContent.Hash(saved) && recovered.Find(id)!.Title == saved && !File.Exists(stage), "interrupted text save recovers file and metadata: " + replaced);
         }
+        await CheckClipboardTextDeduplication(parent, check);
         var v3 = Path.Combine(parent, "v3-text-upgrade");
         using (var store = new LibraryStore(v3)) store.SaveSettings(new LibrarySettings { ClipboardEnabled = true, Capacity = 25 });
         using (var db = new SqliteConnection($"Data Source={Path.Combine(v3, "library.db")};Pooling=False")) { db.Open(); using var command = db.CreateCommand(); command.CommandText = "DROP TABLE TextEdits; PRAGMA user_version=3"; command.ExecuteNonQuery(); }
         using (var migrated = new LibraryStore(v3)) check(migrated.LoadSettings().ClipboardEnabled && migrated.LoadSettings().Capacity == 25 && Directory.GetFiles(v3, "library-v3-backup-*.db").Length == 1, "v3 to v4 migration backs up and preserves clipboard settings");
         using (var migrated = new LibraryStore(v3)) check(Directory.GetFiles(v3, "library-v3-backup-*.db").Length == 1, "v4 reopening does not create extra backups");
+    }
+
+    private static async Task CheckClipboardTextDeduplication(string parent, Action<bool, string> check)
+    {
+        var root = Path.Combine(parent, "text-dedup-" + Guid.NewGuid().ToString("N"));
+        const long limit = 1024 * 1024;
+        const string original = "重复复制的文字\r\n第二行";
+        string originalPath;
+        using (var store = new LibraryStore(root))
+        using (var engine = new CollectionEngine(store, _ => "fixture-image", () => 25))
+        {
+            originalPath = Path.Combine(store.ManagedFolder, "old-text.txt");
+            File.WriteAllBytes(originalPath, TextContent.Encode(original));
+            var old = store.Add(originalPath, Ownership.Managed, LibraryStore.TextSource, TextContent.Hash(original), 1234, 25);
+            check(!await engine.ImportText(original, limit) && store.Entries().Single().Id == old.Id,
+                "copying identical text outside the short capture window keeps the original card");
+
+            store.Archive(old.Id, 2345);
+            check(!await engine.ImportText(original, limit) && store.Entries().Single() is { State: EntryState.History, ArchivedAt: 2345 },
+                "copying identical archived text keeps one history record");
+            check(await engine.ImportText(original + " ", limit), "text that differs only in whitespace remains a separate capture");
+
+            var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => engine.ImportText("repeated clipboard events", limit)));
+            check(results.Count(added => added) == 1 && Directory.GetFiles(store.ManagedFolder, "*.txt").Length == 3,
+                "concurrent duplicate text events save one file");
+        }
+
+        using (var store = new LibraryStore(root))
+        using (var engine = new CollectionEngine(store, _ => "fixture-image", () => 25))
+        {
+            check(!await engine.ImportText(original, limit) && store.Entries().Count == 3,
+                "clipboard text deduplication persists across restart");
+            File.Delete(originalPath);
+            check(await engine.ImportText(original, limit) && store.Entries(EntryState.Shelf).Count(entry => entry.Hash == TextContent.Hash(original)) == 1,
+                "a missing text file does not prevent a new clipboard capture");
+        }
     }
 }

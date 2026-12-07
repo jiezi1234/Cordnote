@@ -5,6 +5,27 @@ namespace Clothesline.Storage;
 public sealed partial class LibraryStore
 {
     public const string TextSource = "ClipboardText";
+
+    internal bool HasCapturedText(string hash, string text)
+    {
+        var paths = new List<string>();
+        lock (gate)
+        {
+            using var command = Command("SELECT Path FROM Items WHERE Hash=$hash AND Source=$source AND State IN ($shelf,$history)",
+                "$hash", hash, "$source", TextSource, "$shelf", (int)EntryState.Shelf, "$history", (int)EntryState.History);
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) paths.Add(reader.GetString(0));
+        }
+
+        foreach (var path in paths)
+        {
+            if (!MediaFiles.IsText(path)) continue;
+            try { if (string.Equals(TextContent.Read(path), text, StringComparison.Ordinal)) return true; }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException) { }
+        }
+        return false;
+    }
+
     public void UpdateTextMetadata(string id, string text)
     {
         lock (gate) Execute("UPDATE Items SET Hash=$hash,Title=$title,Missing=0,Error='' WHERE Id=$id AND Source=$source AND NOT EXISTS(SELECT 1 FROM TextEdits WHERE EntryId=$id)", "$id", id, "$source", TextSource, "$hash", TextContent.Hash(text), "$title", TextContent.Title(text));
