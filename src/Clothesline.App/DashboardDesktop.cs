@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -75,17 +76,35 @@ internal sealed partial class Dashboard
         Panel.SetZIndex(settingsWeb, 1); body.Children.Add(settingsWeb);
         Grid.SetRow(body, 1); desk.Children.Add(body);
 
-        var github = Button("GitHub", ShowGithubCard, "QuietButton");
-        var donate = Button(T("捐赠"), ShowDonateCard, "QuietButton");
-        var links = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        links.Children.Add(github); links.Children.Add(donate);
+        var linkBrush = Brush("Ink2Brush");
+        var underline = new TextDecoration
+        {
+            Location = TextDecorationLocation.Underline,
+            Pen = new Pen(linkBrush, 1) { DashStyle = new DashStyle([2, 2], 0), DashCap = PenLineCap.Flat },
+            PenThicknessUnit = TextDecorationUnit.Pixel,
+            PenOffsetUnit = TextDecorationUnit.Pixel,
+            PenOffset = 1
+        };
+        var github = new Hyperlink(new Run("GitHub"))
+        {
+            Foreground = linkBrush, TextDecorations = new TextDecorationCollection { underline },
+            Focusable = true, Cursor = Cursors.Hand
+        };
+        var links = new TextBlock
+        {
+            FontSize = 12.5, Foreground = linkBrush, TextWrapping = TextWrapping.NoWrap,
+            HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0)
+        };
+        links.Inlines.Add(new Run("Find me on "));
+        links.Inlines.Add(github);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         settingsStatus.Margin = new Thickness(10, 0, 12, 0);
         settingsStatus.VerticalAlignment = VerticalAlignment.Center;
         settingsStatus.FontSize = 12;
         actions.Children.Add(settingsStatus);
         actions.Children.Add(discard); actions.Children.Add(save);
-        foreach (var button in new[] { github, donate, discard, save })
+        foreach (var button in new[] { discard, save })
         {
             button.MinHeight = 28; button.Margin = new Thickness(0, 0, 3, 0);
             button.Padding = new Thickness(8, 2, 8, 2);
@@ -99,7 +118,9 @@ internal sealed partial class Dashboard
         saveBar.BorderThickness = new Thickness(0, 1, 0, 0); saveBar.Padding = new Thickness(8, 5, 7, 5);
         Grid.SetRow(saveBar, 2); desk.Children.Add(saveBar);
 
-        CreateHoverCards(github, donate, desk);
+        githubCard = CreateGithubCard(links, github, desk);
+        IsVisibleChanged += (_, _) => { if (!IsVisible) CloseGithubCard(); };
+        Closed += (_, _) => CloseGithubCard();
         Loaded += async (_, _) => await StartSettingsWeb();
         Closed += (_, _) => { webClosed = true; mediaClosing.Cancel(); settingsWeb.Dispose(); mediaClosing.Dispose(); };
         return desk;
@@ -107,46 +128,54 @@ internal sealed partial class Dashboard
 
     private sealed class HoverCardSlot
     {
-        internal HoverCardSlot(Button button, GreatUIHoverCard card, Canvas overlay) { Button = button; Card = card; Overlay = overlay; }
-        internal Button Button { get; }
+        internal HoverCardSlot(TextBlock text, Hyperlink link, GreatUIHoverCard card, Canvas overlay)
+        {
+            Text = text; Link = link; Card = card; Overlay = overlay;
+        }
+        internal TextBlock Text { get; }
+        internal Hyperlink Link { get; }
+        internal Rect LinkBounds
+        {
+            get
+            {
+                var first = Link.ContentStart.GetCharacterRect(LogicalDirection.Forward);
+                // The link ends the non-wrapping line, whose rendered width includes the final glyph.
+                return first.IsEmpty || first.X >= Text.ActualWidth
+                    ? Rect.Empty
+                    : new Rect(first.X, first.Y, Text.ActualWidth - first.X, first.Height);
+            }
+        }
         internal GreatUIHoverCard Card { get; }
         internal Canvas Overlay { get; }
         internal DispatcherTimer? Timer { get; set; }
         internal long OutsideSince { get; set; }
     }
     private HoverCardSlot? githubCard;
-    private HoverCardSlot? donateCard;
-    private void CreateHoverCards(Button github, Button donate, Grid root)
-    {
-        githubCard = CreateHoverCard(github, root, "github", OpenGithubProfile);
-        donateCard = CreateHoverCard(donate, root, "donate", null);
-        IsVisibleChanged += (_, _) => { if (!IsVisible) { CloseGithubCard(); CloseDonateCard(); } };
-        Closed += (_, _) => { HideCard(githubCard); HideCard(donateCard); };
-    }
-    private HoverCardSlot CreateHoverCard(Button button, Grid root, string mode, Action? openProfile)
+    private HoverCardSlot CreateGithubCard(TextBlock text, Hyperlink link, Grid root)
     {
         var overlay = new Canvas { Visibility = Visibility.Visible, IsHitTestVisible = false };
         Panel.SetZIndex(overlay, 10);
         Grid.SetRowSpan(overlay, Math.Max(1, root.RowDefinitions.Count)); root.Children.Add(overlay);
-        var card = new GreatUIHoverCard(mode) { IsHitTestVisible = false };
-        var slot = new HoverCardSlot(button, card, overlay);
-        if (openProfile is not null) card.ProfileRequested += openProfile;
+        var card = new GreatUIHoverCard { IsHitTestVisible = false };
+        var slot = new HoverCardSlot(text, link, card, overlay);
+        card.ProfileRequested += OpenGithubProfile;
         card.CardBoundsChanged += () => { if (overlay.IsHitTestVisible) ShowCard(slot); };
         overlay.Children.Add(card);
         Canvas.SetLeft(card, 0); Canvas.SetTop(card, 0);
-        button.MouseEnter += (_, _) => { ShowCard(slot); UpdateCardPointer(slot, Mouse.GetPosition(button)); };
-        button.MouseMove += (_, e) => UpdateCardPointer(slot, e.GetPosition(button));
+        link.Click += (_, _) => ShowCard(slot);
+        link.MouseEnter += (_, _) => { ShowCard(slot); UpdateCardPointer(slot, Mouse.GetPosition(text), slot.LinkBounds); };
+        link.MouseMove += (_, e) => UpdateCardPointer(slot, e.GetPosition(text), slot.LinkBounds);
         slot.Timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(100) };
         // WebView2 and other windows need not update WPF's cached mouse position.
         slot.Timer.Tick += (_, _) => { if (Native.GetCursorPos(out var cursor)) CheckCardHover(slot, new Point(cursor.X, cursor.Y), Environment.TickCount64); };
         return slot;
     }
-    private void ShowGithubCard() => ShowCard(githubCard);
-    private void ShowDonateCard() => ShowCard(donateCard);
     private void ShowCard(HoverCardSlot? slot)
     {
         if (!IsVisible || slot is null) return;
-        var anchor = slot.Button.TranslatePoint(new Point(slot.Button.ActualWidth / 2, 0), slot.Overlay);
+        var linkBounds = slot.LinkBounds;
+        if (linkBounds.IsEmpty) return;
+        var anchor = slot.Text.TranslatePoint(new Point(linkBounds.X + linkBounds.Width / 2, linkBounds.Top), slot.Overlay);
         var bounds = slot.Card.CardBounds;
         var overlayWidth = slot.Overlay.ActualWidth > 0 ? slot.Overlay.ActualWidth : ActualWidth;
         double left, top;
@@ -181,22 +210,22 @@ internal sealed partial class Dashboard
         if (slot is null) return;
         if (!IsVisible) { HideCard(slot); return; }
         if (!slot.Overlay.IsHitTestVisible) return;
-        var overButton = new Rect(0, 0, slot.Button.ActualWidth, slot.Button.ActualHeight);
+        var overLink = slot.LinkBounds;
         var overCard = slot.Card.CardBounds;
         if (overCard.IsEmpty || overCard.Width <= 0 || overCard.Height <= 0)
             overCard = new Rect(0, 0, slot.Card.ActualWidth, slot.Card.ActualHeight);
-        var buttonPosition = slot.Button.PointFromScreen(screenPosition);
-        if (overButton.Contains(buttonPosition)) { UpdateCardPointer(slot, buttonPosition); slot.OutsideSince = 0; return; }
+        var linkPosition = slot.Text.PointFromScreen(screenPosition);
+        if (overLink.Contains(linkPosition)) { UpdateCardPointer(slot, linkPosition, overLink); slot.OutsideSince = 0; return; }
         if (overCard.Contains(slot.Card.PointFromScreen(screenPosition))) { slot.OutsideSince = 0; return; }
         if (slot.OutsideSince == 0) { slot.OutsideSince = now; return; }
         if (now - slot.OutsideSince >= 220) HideCard(slot);
     }
-    private void UpdateCardPointer(HoverCardSlot? slot, Point buttonPosition)
+    private static void UpdateCardPointer(HoverCardSlot slot, Point position, Rect linkBounds)
     {
-        if (slot is null || slot.Button.ActualWidth <= 0 || slot.Button.ActualHeight <= 0) return;
+        if (linkBounds.IsEmpty || linkBounds.Width <= 0 || linkBounds.Height <= 0) return;
         slot.Card.SetPointer(new Point(
-            Math.Clamp((buttonPosition.X / slot.Button.ActualWidth) * 2 - 1, -1, 1),
-            Math.Clamp((buttonPosition.Y / slot.Button.ActualHeight) * 2 - 1, -1, 1)));
+            Math.Clamp(((position.X - linkBounds.X) / linkBounds.Width) * 2 - 1, -1, 1),
+            Math.Clamp(((position.Y - linkBounds.Y) / linkBounds.Height) * 2 - 1, -1, 1)));
     }
     private void HideCard(HoverCardSlot? slot)
     {
@@ -208,7 +237,6 @@ internal sealed partial class Dashboard
         slot.Card.SetOpen(false);
     }
     private void CloseGithubCard() => HideCard(githubCard);
-    private void CloseDonateCard() => HideCard(donateCard);
     private void OpenGithubProfile()
     {
         CloseGithubCard();
@@ -223,19 +251,15 @@ internal sealed partial class Dashboard
     internal string GithubCardState => githubCard?.Card.State ?? "none";
     internal Rect GithubCardBounds => githubCard?.Card.CardBounds ?? Rect.Empty;
     internal Point GithubCardPosition => githubCard is null ? default : new Point(Canvas.GetLeft(githubCard.Card), Canvas.GetTop(githubCard.Card));
-    internal Point GithubButtonCenter => githubCard is null ? default : githubCard.Button.TranslatePoint(new Point(githubCard.Button.ActualWidth / 2, 0), githubCard.Overlay);
+    internal Rect GithubLinkBounds => githubCard?.LinkBounds ?? Rect.Empty;
     internal void CloseGithubCardForDiagnostics() => CloseGithubCard();
-    internal void ShowGithubCardForDiagnostics() { ShowGithubCard(); githubCard?.Timer?.Stop(); }
+    internal void PauseGithubHoverForDiagnostics() => githubCard?.Timer?.Stop();
     internal bool GithubHoverTracking => githubCard?.Timer?.IsEnabled == true;
     internal void CheckGithubHoverForDiagnostics(Point screenPosition, long now) => CheckCardHover(githubCard, screenPosition, now);
-    internal void UpdateGithubPointerForDiagnostics(Point buttonPosition) => UpdateCardPointer(githubCard, buttonPosition);
+    internal void UpdateGithubPointerForDiagnostics(Point position)
+    {
+        if (githubCard is { } slot) UpdateCardPointer(slot, position, slot.LinkBounds);
+    }
     internal Task<string> GithubCardTransformForDiagnostics() => githubCard?.Card.CardTransformAsync() ?? Task.FromResult("");
     internal Point GithubCardScreenCenter => githubCard is null ? default : githubCard.Card.PointToScreen(new Point(githubCard.Card.CardBounds.Left + githubCard.Card.CardBounds.Width / 2, githubCard.Card.CardBounds.Top + githubCard.Card.CardBounds.Height / 2));
-    internal bool DonateCardOpen => donateCard?.Overlay.IsHitTestVisible == true;
-    internal Task DonateCardReady => donateCard?.Card.Ready ?? Task.CompletedTask;
-    internal string DonateCardState => donateCard?.Card.State ?? "none";
-    internal void ShowDonateCardForDiagnostics() { ShowDonateCard(); donateCard?.Timer?.Stop(); }
-    internal void CloseDonateCardForDiagnostics() => CloseDonateCard();
-    internal void UpdateDonatePointerForDiagnostics(Point buttonPosition) => UpdateCardPointer(donateCard, buttonPosition);
-    internal Task<string> DonateCardTransformForDiagnostics() => donateCard?.Card.CardTransformAsync() ?? Task.FromResult("");
 }
