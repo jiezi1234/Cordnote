@@ -15,6 +15,7 @@ using System.Windows.Media.Imaging;
 using Clothesline.Core;
 using Clothesline.Storage;
 using Microsoft.Web.WebView2.Core;
+using Forms = System.Windows.Forms;
 
 namespace Clothesline.App;
 
@@ -34,6 +35,12 @@ internal static class DashboardDiagnostics
                 using var runtime = new LibraryRuntime(shelf, Path.Combine(directory, "library-" + Guid.NewGuid().ToString("N")));
                 runtime.ApplySettings(runtime.Settings with { Capacity = 25, ClipboardEnabled = false }, false);
                 dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true };
+                using var trayMenu = Program.CreateTrayMenu(shelf, runtime, dashboard, () => { });
+                Check("tray-menu-order-and-separators", trayMenu.Items.Cast<Forms.ToolStripItem>()
+                    .Select(item => item is Forms.ToolStripSeparator ? null : item.Text)
+                    .SequenceEqual([T("显示/收起晾衣绳"), T("暂停/恢复收集"), T("打开控制面板"), null,
+                        T("本地历史"), T("来源目录"), T("收集设置"), T("快捷键与启动"), T("外观设置"), null, T("退出")]));
+                void ClickTray(string label) => trayMenu.Items.OfType<Forms.ToolStripMenuItem>().Single(item => item.Text == T(label)).PerformClick();
                 var githubWeb = UiAccessibility.Descendants((DependencyObject)dashboard.Content).OfType<GreatUIHoverCard>().Single();
                 var contributionRequests = 0;
                 githubWeb.CoreWebView2InitializationCompleted += (_, e) =>
@@ -213,13 +220,20 @@ internal static class DashboardDiagnostics
                 Check("github-card-closes-after-dashboard-reopens", !dashboard.GithubCardOpen);
                 dashboard.CloseGithubCardForDiagnostics();
                 Check("reopening-panel-refreshes-github-contributions-once", await GithubShowsContributions(22) && contributionRequests == 2);
-                dashboard.ShowAppearance();
+                ClickTray("来源目录");
+                Check("tray-focuses-source-folders", await WaitForWeb("document.activeElement.id === 'screenshot'"));
+                ClickTray("收集设置");
+                Check("tray-focuses-collection-settings", await WaitForWeb("document.activeElement.matches('[data-field=clipboard] [role=switch]')"));
+                ClickTray("快捷键与启动");
+                Check("tray-focuses-shortcut-settings", await WaitForWeb("document.activeElement.matches('[data-field=shortcutEnabled] [role=switch]')"));
+                ClickTray("外观设置");
                 Check("tray-focuses-appearance", await Web("document.activeElement.id") == JsonSerializer.Serialize("cardSize"));
                 dashboard.ShowShelfList();
                 Check("tray-focuses-shelf", await Web("document.activeElement.id") == JsonSerializer.Serialize("shelf-stage"));
                 Capture(dashboard, Path.Combine(directory, "dashboard-shelf.png"));
                 var entry = runtime.Store.Entries(EntryState.Shelf).First(item => !MediaFiles.IsText(item.Path)); runtime.Store.Archive(entry.Id, LibraryRuntime.Now);
-                dashboard.ShowHistory(); dashboard.UpdateLayout();
+                ClickTray("本地历史"); dashboard.UpdateLayout();
+                Check("tray-opens-local-history", await WaitForWeb("document.querySelector('[data-media-scope=history]') !== null"));
                 Check("history-restore-enabled-for-selected-record", await WaitForWeb($"document.querySelector('[data-media-scope=history] .caption')?.dataset.selected === {JsonSerializer.Serialize(entry.Id)} && !document.querySelector('[data-action=restore]').disabled"));
                 Check("history-copy-available-alongside-restore", await Web("document.querySelector('[data-media-scope=history] [data-action=copy]')?.disabled === false && !!document.querySelector('[data-media-scope=history] [data-action=restore]')") == "true");
                 Check("history-image-uses-a-single-view-and-edit-command", await Web("""

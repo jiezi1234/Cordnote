@@ -18,7 +18,7 @@ using Clothesline.Core;
 
 namespace Clothesline.App;
 
-internal enum DashboardPage { Shelf, History, Sources, Shortcuts, Appearance }
+internal enum DashboardPage { Shelf, History, Sources, Shortcuts, Appearance, Collection }
 
 public sealed class DashboardThumbnailConverter : IValueConverter
 {
@@ -313,7 +313,7 @@ internal sealed partial class Dashboard : Window
         currentSection = page;
         var id = page switch
         {
-            DashboardPage.Sources => "screenshot", DashboardPage.Shortcuts => "shortcutEnabled",
+            DashboardPage.Sources => "screenshot", DashboardPage.Collection => "clipboard", DashboardPage.Shortcuts => "shortcutEnabled",
             DashboardPage.Appearance => "cardSize", DashboardPage.Shelf => "shelf-stage",
             DashboardPage.History => "history-search", _ => null
         };
@@ -332,6 +332,7 @@ internal sealed partial class Dashboard : Window
     public void ShowShelfList() { UpdateHistory(); Reveal(); Navigate(DashboardPage.Shelf); }
     public void ShowHistory() { UpdateHistory(); Reveal(); Navigate(DashboardPage.History); }
     public void ShowSources() { Reveal(); Navigate(DashboardPage.Sources); }
+    public void ShowCollectionSettings() { Reveal(); Navigate(DashboardPage.Collection); }
     public void ShowDesktopSettings() { Reveal(); Navigate(DashboardPage.Shortcuts); }
     public void ShowAppearance() { Reveal(); Navigate(DashboardPage.Appearance); }
 }

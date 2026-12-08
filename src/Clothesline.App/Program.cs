@@ -56,20 +56,30 @@ internal static class Program
         void Quit() { if (!library.TryCloseWorkspaces()) return; if (dashboard is not null) dashboard.Exiting = true; app.Shutdown(); }
         dashboard = new Dashboard(controller, shortcut.Registered, Quit, library);
         using var tray = new Forms.NotifyIcon { Text = T("绳笺 Cordnote · 截图与历史"), Icon = CreateIcon(), Visible = true };
-        var menu = new Forms.ContextMenuStrip();
-        menu.Items.Add(T("显示 / 收起晾衣绳"), null, (_, _) => controller.Toggle());
-        menu.Items.Add(T("打开控制面板"), null, (_, _) => dashboard.Reveal());
-        menu.Items.Add(T("本地历史"), null, (_, _) => dashboard.ShowHistory());
-        menu.Items.Add(T("快捷键与登录启动"), null, (_, _) => dashboard.ShowDesktopSettings());
-        menu.Items.Add(T("外观与语言"), null, (_, _) => dashboard.ShowAppearance());
-        menu.Items.Add(T("暂停 / 恢复收集"), null, (_, _) => library.TogglePause());
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(T("退出"), null, (_, _) => Quit()); tray.ContextMenuStrip = menu;
+        using var menu = CreateTrayMenu(controller, library, dashboard, Quit);
+        tray.ContextMenuStrip = menu;
         tray.DoubleClick += (_, _) => dashboard.Reveal();
         var waiter = ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => app.Dispatcher.BeginInvoke((Action)dashboard.Reveal), null, Timeout.Infinite, false);
         app.DispatcherUnhandledException += (_, e) => { dashboard.SetStatus(T("操作失败：") + e.Exception.Message); e.Handled = true; };
         try { library.Start(); if (!args.Contains("--startup")) dashboard.Show(); return app.Run(); }
-        finally { waiter.Unregister(null); tray.Visible = false; tray.Icon?.Dispose(); menu.Dispose(); instance.ReleaseMutex(); }
+        finally { waiter.Unregister(null); tray.Visible = false; tray.Icon?.Dispose(); instance.ReleaseMutex(); }
+    }
+    internal static Forms.ContextMenuStrip CreateTrayMenu(ShelfController controller, LibraryRuntime library, Dashboard dashboard, Action quit)
+    {
+        var menu = new Forms.ContextMenuStrip();
+        void Add(string label, Action action) => menu.Items.Add(T(label), null, (_, _) => action());
+        Add("显示/收起晾衣绳", controller.Toggle);
+        Add("暂停/恢复收集", library.TogglePause);
+        Add("打开控制面板", dashboard.Reveal);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        Add("本地历史", dashboard.ShowHistory);
+        Add("来源目录", dashboard.ShowSources);
+        Add("收集设置", dashboard.ShowCollectionSettings);
+        Add("快捷键与启动", dashboard.ShowDesktopSettings);
+        Add("外观设置", dashboard.ShowAppearance);
+        menu.Items.Add(new Forms.ToolStripSeparator());
+        Add("退出", quit);
+        return menu;
     }
     private static System.Drawing.Icon CreateIcon()
     {
