@@ -110,7 +110,17 @@ internal static class PreferencesDiagnostics
                 migrating.Write(null);
                 Check("real-login-registration-untouched-by-diagnostics", actual.Read() == before);
                 using var runtime = new LibraryRuntime(shelf, Path.Combine(directory, "settings-" + Guid.NewGuid().ToString("N")));
-                runtime.ApplySettings(runtime.Settings with { ClipboardEnabled = false });
+                var startupPreferences = new DesktopPreferences(pair, isolated, () => command);
+                startupPreferences.EnsureLoginRegistration(runtime.Settings.RunAtLogin);
+                Check("fresh-settings-register-startup-to-tray-by-default", runtime.Settings.RunAtLogin && isolated.Read() == command);
+                var existingCommand = LoginRegistration.LaunchCommand(@"C:\Other\Cordnote.exe", "unused");
+                isolated.Write(existingCommand);
+                startupPreferences.EnsureLoginRegistration(runtime.Settings.RunAtLogin);
+                Check("startup-keeps-an-existing-registration", isolated.Read() == existingCommand);
+                startupPreferences.Apply(runtime.Settings with { RunAtLogin = false, ShowShortcut = "", HideShortcut = "", ClearShortcut = "" }, runtime.Store.SaveSettings);
+                startupPreferences.EnsureLoginRegistration(runtime.Store.LoadSettings().RunAtLogin);
+                Check("startup-respects-persisted-opt-out", !runtime.Store.LoadSettings().RunAtLogin && isolated.Read() is null);
+                runtime.ApplySettings(runtime.Store.LoadSettings() with { ClipboardEnabled = false });
                 var fixtures = Directory.CreateDirectory(Path.Combine(directory, Guid.NewGuid().ToString("N")));
                 var entries = new[] { "image.png", "note.txt", "recording.mp4" }.Select(name =>
                 {

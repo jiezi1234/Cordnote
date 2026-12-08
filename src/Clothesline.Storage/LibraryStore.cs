@@ -28,7 +28,7 @@ public sealed record LibrarySettings
     public string ShowShortcut { get; init; } = DefaultShowShortcut;
     public string HideShortcut { get; init; } = DefaultHideShortcut;
     public string ClearShortcut { get; init; } = DefaultClearShortcut;
-    public bool RunAtLogin { get; init; }
+    public bool RunAtLogin { get; init; } = true;
     public int CardSizePercent { get; init; } = 100;
     public int RevealProtectionSeconds { get; init; } = Clothesline.Core.RevealGate.DefaultProtectionSeconds;
     public bool CaptureSound { get; init; }
@@ -122,6 +122,9 @@ public sealed partial class LibraryStore : IDisposable
             var settings = JsonSerializer.Deserialize<LibrarySettings>(json) ?? new();
             using var document = JsonDocument.Parse(json);
             var root = document.RootElement;
+            // Existing settings without a login preference predate the enabled default.
+            if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty(nameof(LibrarySettings.RunAtLogin), out _))
+                settings = settings with { RunAtLogin = false };
             // Only migrate the legacy single shortcut when neither new field is present.
             if (root.ValueKind == JsonValueKind.Object && !root.TryGetProperty("ShowShortcut", out _) && !root.TryGetProperty("HideShortcut", out _) && root.TryGetProperty("Shortcut", out var legacy))
             {

@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Windows;
@@ -52,6 +53,12 @@ internal static class Program
         using var shortcut = new ShelfHotKeys(controller.Show, controller.HideFromShortcut, library.ToggleShelfArchive,
             library.Settings.ShowShortcut, library.Settings.HideShortcut, library.Settings.ClearShortcut);
         library.Desktop = DesktopPreferences.Create(shortcut);
+        string? loginWarning = null;
+        try { library.Desktop.EnsureLoginRegistration(library.Settings.RunAtLogin); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
+        {
+            loginWarning = T("无法启用登录启动：") + ex.Message;
+        }
         var dashboard = new Dashboard(controller, shortcut.Registered, library);
         void Quit() { if (!library.TryCloseWorkspaces()) return; dashboard.Exiting = true; app.Shutdown(); }
         using var tray = new Forms.NotifyIcon { Text = T("绳笺 Cordnote · 截图与历史"), Icon = CreateIcon(), Visible = true };
@@ -67,7 +74,13 @@ internal static class Program
         tray.DoubleClick += (_, _) => dashboard.Reveal();
         var waiter = ThreadPool.RegisterWaitForSingleObject(wake, (_, _) => app.Dispatcher.BeginInvoke((Action)dashboard.Reveal), null, Timeout.Infinite, false);
         app.DispatcherUnhandledException += (_, e) => { dashboard.SetStatus(T("操作失败：") + e.Exception.Message); e.Handled = true; };
-        try { library.Start(); if (!args.Contains("--startup")) dashboard.Show(); return app.Run(); }
+        try
+        {
+            library.Start();
+            if (loginWarning is not null) app.Dispatcher.BeginInvoke((Action)(() => dashboard.SetStatus(loginWarning)));
+            if (!args.Contains("--startup")) dashboard.Show();
+            return app.Run();
+        }
         finally { waiter.Unregister(null); tray.Visible = false; tray.ContextMenuStrip?.Dispose(); tray.Icon?.Dispose(); instance.ReleaseMutex(); }
     }
     internal static Forms.ContextMenuStrip CreateTrayMenu(ShelfController controller, LibraryRuntime library, Dashboard dashboard, Action quit)

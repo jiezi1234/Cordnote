@@ -59,7 +59,7 @@ internal sealed partial class Dashboard
                 Field("hideShortcut", "收回快捷键", hideShortcut, "组合至少包含 Ctrl 或 Alt，可增加 Shift；支持字母、数字、Up/Down（↑/↓）和 F1–F24（不含 F12）。关闭后仍可使用顶部悬停或托盘。"),
                 Field("clearShortcut", "全部取下或挂回快捷键", clearShortcut, "取下晾衣绳上的图片、文字和录像。再次按下会挂回刚取下的一批。"),
                 Field("shortcutStatus", "全局快捷键", interactionHint), Field("retry", "重试当前注册", retry),
-                Field("login", "登录 Windows 时启动到托盘（默认关闭）", login, "登录时启动到托盘，不弹出控制面板。移动便携版目录后，请从新位置打开应用并重新保存设置以更新启动路径。Windows 的启动应用设置可能另外禁用此项。")]),
+                Field("login", "登录 Windows 时启动到托盘", login, "登录时启动到托盘，不弹出控制面板。移动便携版目录后，请从新位置打开应用并重新保存设置以更新启动路径。Windows 的启动应用设置可能另外禁用此项。")]),
             new("appearance", "外观与语言", [
                 Field("cardSize", "卡片大小", cardSize, "大小立即生效；每类名额随屏幕和卡片大小调整，超额的同类最旧项目进入历史。"),
                 Field("protection", "展开保护期", protection, "给鼠标移入晾衣绳预留时间；保存后立即生效，已展开时重新计时。"),
