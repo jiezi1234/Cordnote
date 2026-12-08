@@ -42,7 +42,7 @@ internal sealed partial class Dashboard
             };
             core.NewWindowRequested += (_, e) => e.Handled = true;
             RegisterThumbnailRequests(core);
-            core.ProcessFailed += (_, _) => ShowNativeSettings();
+            core.ProcessFailed += (_, _) => { if (!webClosed) ShowNativeSettings(); };
             core.WebMessageReceived += OnSettingsMessage;
             using var stream = typeof(Dashboard).Assembly.GetManifestResourceStream("Cordnote.SettingsWeb.html")!;
             using var reader = new StreamReader(stream);
@@ -76,6 +76,16 @@ internal sealed partial class Dashboard
         draftVersion++;
         PostSettings(new { type = "draft", version = draftVersion, values = settingsById.ToDictionary(pair => pair.Key, pair => pair.Value.Value) });
     }
+
+    private void SendSettingsConfiguration() => PostSettings(new
+    {
+        type = "init", lang = UiText.Language, browse = T("选择…"),
+        groups = settingsGroups.Select(group => new
+        {
+            id = group.Id, title = T(group.Title),
+            fields = group.Fields.Select(field => new { id = field.Id, label = field.Label, help = field.Help, kind = field.Kind, choices = field.Choices })
+        })
+    });
 
     private void SendSettingInfo()
     {
@@ -125,8 +135,7 @@ internal sealed partial class Dashboard
             {
                 case "ready":
                     webConnected = true;
-                    PostSettings(new { type = "init", lang = UiText.Language, browse = T("选择…"), groups = settingsGroups.Select(g => new {
-                        id = g.Id, title = g.Title, fields = g.Fields.Select(f => new { id = f.Id, label = f.Label, help = f.Help, kind = f.Kind, choices = f.Choices }) }) });
+                    SendSettingsConfiguration();
                     SendSettingsDraft(); SendSettingInfo(); _ = SendDashboardMedia();
                     break;
                 case "mounted":

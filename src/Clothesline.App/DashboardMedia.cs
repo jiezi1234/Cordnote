@@ -35,6 +35,7 @@ internal sealed partial class Dashboard
         var shelf = mediaShelf;
         var history = mediaHistory;
         var byId = mediaById;
+        var locale = UiText.Language;
         static object Slide(LibraryEntry entry)
         {
             var kind = MediaFiles.IsText(entry.Path) ? "text" : MediaFiles.IsVideo(entry.Path) ? "video" : "image";
@@ -51,7 +52,7 @@ internal sealed partial class Dashboard
             {
                 type = "library", shelf = shelf.Select(Slide), history = history.Where(entry => byId[entry.Id].State == EntryState.History).Select(Slide)
             }), mediaClosing.Token);
-            if (webConnected && !webClosed && ReferenceEquals(byId, mediaById))
+            if (webConnected && !webClosed && UiText.Language == locale && ReferenceEquals(byId, mediaById))
                 settingsWeb.CoreWebView2.PostWebMessageAsJson(json);
         }
         catch (OperationCanceledException) { }

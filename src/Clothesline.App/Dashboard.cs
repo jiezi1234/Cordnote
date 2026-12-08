@@ -117,6 +117,11 @@ internal sealed partial class Dashboard
             CardSizePercent = DraftCardSize, RevealProtectionSeconds = protection.SelectedIndex >= 0 ? protectionDurations[protection.SelectedIndex] : Clothesline.Core.RevealGate.DefaultProtectionSeconds,
             CaptureSound = sound.IsChecked == true, Language = language.SelectedValue as string ?? "zh-CN" });
         FillSettings();
+        ShowSettingsSaved();
+    }
+
+    private void ShowSettingsSaved()
+    {
         settingsStatus.Foreground = Brush("MutedBrush");
         settingsStatus.Text = T("已保存");
     }
@@ -175,8 +180,6 @@ internal sealed partial class Dashboard
     public void SetStatus(string text)
     {
         if (text == T("设置已保存，开始监听新增图片与录像；首次选择目录不会导入旧文件。")) text = "";
-        if (library is not null && library.Settings.Language != Clothesline.Core.UiText.Language)
-            text = string.Join(" · ", new[] { text, T("语言设置已保存，重启应用后生效。") }.Where(part => part.Length > 0));
         status.Text = text;
         status.ToolTip = status.Text;
     }

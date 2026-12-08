@@ -46,6 +46,7 @@ function Settings() {
   const [entering, setEntering] = useState(true);
   const version = useRef(0);
   const panel = useRef<HTMLElement>(null);
+  const configured = config !== undefined;
   useEffect(() => {
     const timer = window.setTimeout(() => setEntering(false), 700);
     return () => window.clearTimeout(timer);
@@ -80,7 +81,7 @@ function Settings() {
 
   useLayoutEffect(() => {
     const root = panel.current;
-    if (!root || !config) return;
+    if (!root || !configured) return;
     function fit() {
       const scale = Math.min(1, window.innerWidth / 790, window.innerHeight / 440);
       if (scale <= 0) return;
@@ -90,10 +91,10 @@ function Settings() {
     }
     fit(); window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, [config]);
+  }, [configured]);
 
   useEffect(() => {
-    if (!config) return;
+    if (!configured) return;
     host?.postMessage({ type: "mounted" });
     const keydown = (event: KeyboardEvent) => {
       if (!event.defaultPrevented && !event.repeat && !event.isComposing && event.key === "Escape" && !document.querySelector('[role="menu"], [data-image-format-popup]'))
@@ -101,7 +102,7 @@ function Settings() {
     };
     window.addEventListener("keydown", keydown);
     return () => window.removeEventListener("keydown", keydown);
-  }, [config]);
+  }, [configured]);
 
   if (!config) return null;
   const en = config.lang === "en";

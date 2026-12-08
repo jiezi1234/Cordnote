@@ -48,27 +48,22 @@ internal sealed partial class Dashboard : Window
     private readonly TextBox screenshot = new(), videoFolder = new(), historySearch = new();
     private readonly ShortcutSettingButton showShortcut = new(), hideShortcut = new(), clearShortcut = new();
     private readonly TextBox[] extras = [new(), new(), new()];
-    private readonly CheckBox clipboard = new() { Content = T("收集剪贴板图片和文字（默认开启）") };
-    private readonly CheckBox popup = new() { Content = T("新项目加入时短暂展开") };
-    private readonly CheckBox full = new() { Content = T("全屏时自动收起") };
-    private readonly CheckBox motion = new() { Content = T("减少动画") };
-    private readonly CheckBox sound = new() { Content = T("自动收集新项目时播放提示音（默认关闭）") };
-    private readonly CheckBox shortcutEnabled = new() { Content = T("启用全局快捷键") };
-    private readonly CheckBox login = new() { Content = T("登录 Windows 时启动到托盘（默认关闭）") };
+    private readonly CheckBox clipboard = new(), popup = new(), full = new(), motion = new(), sound = new(), shortcutEnabled = new(), login = new();
     private static readonly int[] cardSizePercents = [80, 100, 120];
-    private readonly ComboBox cardSize = new() { ItemsSource = new[] { T("小 · 80%"), T("标准 · 100%"), T("大 · 120%") } };
+    private readonly ComboBox cardSize = new();
     private static readonly int[] protectionDurations = RevealGate.ProtectionSecondsOptions.ToArray();
-    private readonly ComboBox protection = new() { ItemsSource = protectionDurations.Select(seconds => seconds == RevealGate.DefaultProtectionSeconds ? T("{0} 秒（默认）", seconds) : T("{0} 秒", seconds)).ToArray() };
+    private readonly ComboBox protection = new();
     private readonly ComboBox language = new() { ItemsSource = Clothesline.Core.UiText.Languages, DisplayMemberPath = "Name", SelectedValuePath = "Code" };
     private readonly ComboBox capacity = new() { DisplayMemberPath = nameof(CapacityOption.Label), SelectedValuePath = nameof(CapacityOption.Value) };
-    private readonly ComboBox retention = new() { ItemsSource = new[] { T("永久保留（不自动清理）"), T("取下 7 天后清理"), T("取下 30 天后清理") } };
+    private readonly ComboBox retention = new();
     private readonly ComboBox storage = new() { ItemsSource = new[] { "512 MiB", "1 GiB", "2 GiB" } };
     private readonly TextBlock interactionHint = new();
     private readonly Border saveBar = new();
     private readonly Button save, discard, pauseCollection;
     private readonly FrameworkElement shelfEmpty, historyEmpty;
     private readonly Dictionary<DashboardPage, FrameworkElement> sections = new();
-    private readonly string[] titles = [T("晾衣绳列表"), T("本地历史"), T("来源与设置"), T("快捷键与启动"), T("外观与语言")];
+    private static readonly string[] titles = ["晾衣绳列表", "本地历史", "来源与设置", "快捷键与启动", "外观与语言"];
+    private readonly List<Action> translations = new();
     private bool fillingSettings;
     private string savedFingerprint = "";
     public bool Exiting { get; set; }
@@ -96,15 +91,20 @@ internal sealed partial class Dashboard : Window
         hover.Setters.Add(new Setter(Control.ForegroundProperty, Resources["TextBrush"]));
         primary.Triggers.Add(hover); Resources["PrimaryButton"] = primary;
         Resources["DisplayFont"] = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI");
-        Title = T("绳笺 Cordnote · 截图与历史"); Width = 1000; Height = 620; MinWidth = 840; MinHeight = 560;
+        Localize(() => Title = T("绳笺 Cordnote · 截图与历史"));
+        Width = 1000; Height = 620; MinWidth = 840; MinHeight = 560;
         WindowStyle = WindowStyle.None; ResizeMode = ResizeMode.CanResize;
         WindowChrome.SetWindowChrome(this, new WindowChrome { CaptionHeight = 0, ResizeBorderThickness = new Thickness(6), GlassFrameThickness = new Thickness(0), CornerRadius = new CornerRadius(0), UseAeroCaptionButtons = false });
         WindowStartupLocation = WindowStartupLocation.CenterScreen; Background = Brush("CanvasBrush"); Foreground = Brush("TextBrush");
         FontFamily = new FontFamily("Segoe UI Variable Text, Microsoft YaHei UI"); FontSize = 13; UseLayoutRounding = true;
-        save = Button(T("保存设置"), SaveSettings, "PrimaryButton"); discard = Button(T("撤销更改"), () => { FillSettings(); SetStatus(""); }, "QuietButton");
-        pauseCollection = Button(T("暂停收集"), () => { library?.TogglePause(); UpdateCollectionState(); }, "QuietButton");
-        shelfEmpty = EmptyState(T("暂时没有图片"), T("导入图片或录像，或等待新的截图。"));
-        historyEmpty = EmptyState(T("暂无可显示的历史记录"), T("取下的项目会保留在这里；也可以清空搜索查看全部。"));
+        save = Button("保存设置", SaveSettings, "PrimaryButton"); discard = Button("撤销更改", () => { FillSettings(); SetStatus(""); }, "QuietButton");
+        pauseCollection = Button(null, () => { library?.TogglePause(); UpdateCollectionState(); }, "QuietButton");
+        shelfEmpty = EmptyState("暂时没有图片", "导入图片或录像，或等待新的截图。");
+        historyEmpty = EmptyState("暂无可显示的历史记录", "取下的项目会保留在这里；也可以清空搜索查看全部。");
+        LocalizeChoices(cardSize, () => [T("小 · 80%"), T("标准 · 100%"), T("大 · 120%")]);
+        LocalizeChoices(protection, () => protectionDurations.Select(seconds => seconds == RevealGate.DefaultProtectionSeconds
+            ? T("{0} 秒（默认）", seconds) : T("{0} 秒", seconds)).ToArray());
+        LocalizeChoices(retention, () => [T("永久保留（不自动清理）"), T("取下 7 天后清理"), T("取下 30 天后清理")]);
         settingsGroups = CreateSettingGroups();
         settingsById = settingsGroups.SelectMany(group => group.Fields).ToDictionary(field => field.Id);
         BuildNativeSettings();
@@ -120,11 +120,24 @@ internal sealed partial class Dashboard : Window
         Deactivated += (_, _) => StopShortcutRecording();
         IsVisibleChanged += (_, _) => { if (!IsVisible) StopShortcutRecording(); };
         controller.Status += SetStatus;
-        if (library is not null) { library.Status += SetStatus; library.Changed += UpdateHistory; FillSettings(); UpdateHistory(); }
+        if (library is not null)
+        {
+            library.Status += SetStatus;
+            library.Changed += UpdateHistory;
+            library.LanguageChanged += RefreshLanguage;
+            FillSettings(); UpdateHistory();
+        }
         else { savedFingerprint = DraftFingerprint(); SetStatus(T("界面诊断模式：没有启用收集。")); }
         AttachDraftTracking(); UpdateCollectionState(); UpdateDraftState();
         Closing += (_, e) => { if (!Exiting) { e.Cancel = true; Hide(); } };
-        Closed += (_, _) => { controller.Status -= SetStatus; if (library is not null) { library.Status -= SetStatus; library.Changed -= UpdateHistory; } };
+        Closed += (_, _) =>
+        {
+            controller.Status -= SetStatus;
+            if (library is null) return;
+            library.Status -= SetStatus;
+            library.Changed -= UpdateHistory;
+            library.LanguageChanged -= RefreshLanguage;
+        };
     }
 
     private static void AddListActions(Panel actions, params Button[] buttons)
@@ -138,18 +151,24 @@ internal sealed partial class Dashboard : Window
     }
     private FrameworkElement HistoryPanel()
     {
-        var panel = new DockPanel(); AutomationProperties.SetName(history, T("图片") + " / " + T("录像")); AutomationProperties.SetName(historyText, T("文字")); AutomationProperties.SetName(historySearch, T("搜索历史"));
+        var panel = new DockPanel();
+        Localize(() =>
+        {
+            AutomationProperties.SetName(history, T("图片") + " / " + T("录像"));
+            AutomationProperties.SetName(historyText, T("文字"));
+            AutomationProperties.SetName(historySearch, T("搜索历史"));
+        });
         historySearch.ToolTip = T("按文件名或路径搜索"); historySearch.TextChanged += (_, _) => UpdateHistory();
         var search = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
-        var searchLabel = Text(T("搜索历史"), 12, true, new Thickness(0, 0, 8, 0)); searchLabel.VerticalAlignment = VerticalAlignment.Center;
+        var searchLabel = Text("搜索历史", 12, true, new Thickness(0, 0, 8, 0)); searchLabel.VerticalAlignment = VerticalAlignment.Center;
         search.Children.Add(searchLabel); historySearch.Height = 28; historySearch.Padding = new Thickness(6, 2, 6, 2);
         search.Children.Add(historySearch); DockPanel.SetDock(search, Dock.Top); panel.Children.Add(search);
         var actions = new WrapPanel();
         var actionBar = new Border { Background = Brushes.Transparent, BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(4, 4, 0, 2), Margin = new Thickness(0, 4, 0, 0), Child = actions };
         DockPanel.SetDock(actionBar, Dock.Bottom); panel.Children.Add(actionBar);
-        var preview = Button(T("预览"), () => Selected(Preview)); var restore = Button(T("重新挂上"), () => Selected(e => library?.Restore(e.Id)), "PrimaryButton");
-        var copy = Button(T("复制"), () => Selected(e => _ = CopyEntry(e)));
-        var more = More((T("导出…"), () => Selected(e => library?.Export(e.Path))), (T("定位"), () => Selected(e => ShellTransfer.Reveal(e.Path))), (T("移除记录"), () => Selected(e => library?.Forget(e.Id))), (T("回收文件"), () => Selected(e => library?.Recycle(e.Id))));
+        var preview = Button("预览", () => Selected(Preview)); var restore = Button("重新挂上", () => Selected(e => library?.Restore(e.Id)), "PrimaryButton");
+        var copy = Button("复制", () => Selected(e => _ = CopyEntry(e)));
+        var more = More(("导出…", () => Selected(e => library?.Export(e.Path))), ("定位", () => Selected(e => ShellTransfer.Reveal(e.Path))), ("移除记录", () => Selected(e => library?.Forget(e.Id))), ("回收文件", () => Selected(e => library?.Recycle(e.Id))));
         AddListActions(actions, restore, copy, preview, more);
         var changingSelection = false;
         void Selection(ListBox source, ListBox other)
@@ -174,18 +193,23 @@ internal sealed partial class Dashboard : Window
         var panel = new DockPanel(); var actions = new WrapPanel();
         var actionBar = new Border { Background = Brushes.Transparent, BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Padding = new Thickness(4, 4, 0, 2), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Left, Child = actions };
         void SelectedShelf(Action<LibraryEntry> action) { if (SelectedShelfEntry is { } entry) action(entry); }
-        var preview = Button(T("预览"), () => SelectedShelf(Preview)); var copy = Button(T("复制"), () => _ = CopySelectedShelf(), "PrimaryButton");
-        var more = More((T("导出…"), () => SelectedShelf(e => library?.Export(e.Path))), (T("定位"), () => SelectedShelf(e => ShellTransfer.Reveal(e.Path))), (T("取下（保留文件）"), () => SelectedShelf(e => library?.Archive(e.Id))), (T("全部取下"), () => library?.ArchiveBatch()));
+        var preview = Button("预览", () => SelectedShelf(Preview)); var copy = Button("复制", () => _ = CopySelectedShelf(), "PrimaryButton");
+        var more = More(("导出…", () => SelectedShelf(e => library?.Export(e.Path))), ("定位", () => SelectedShelf(e => ShellTransfer.Reveal(e.Path))), ("取下（保留文件）", () => SelectedShelf(e => library?.Archive(e.Id))), ("全部取下", () => library?.ArchiveBatch()));
         AddListActions(actions, copy, preview, more);
         void Selection()
         {
             var entry = SelectedShelfEntry; copy.IsEnabled = preview.IsEnabled = more.IsEnabled = entry is not null;
         }
         shelfList.SelectionChanged += (_, _) => Selection(); Selection();
-        var shortcutHelp = T("方向键选择，Enter 预览，Ctrl+C 复制，Delete 取下到历史。文件保留。");
         var actionDock = new Grid(); actionDock.Children.Add(actionBar);
         DockPanel.SetDock(actionDock, Dock.Bottom); panel.Children.Add(actionDock);
-        AutomationProperties.SetName(shelfList, T("晾衣绳列表")); AutomationProperties.SetHelpText(shelfList, shortcutHelp); shelfList.ToolTip = shortcutHelp;
+        Localize(() =>
+        {
+            var help = T("方向键选择，Enter 预览，Ctrl+C 复制，Delete 取下到历史。文件保留。");
+            AutomationProperties.SetName(shelfList, T("晾衣绳列表"));
+            AutomationProperties.SetHelpText(shelfList, help);
+            shelfList.ToolTip = help;
+        });
         shelfList.MouseDoubleClick += (_, _) => SelectedShelf(Preview);
         shelfList.KeyDown += (_, e) =>
         {
@@ -209,10 +233,18 @@ internal sealed partial class Dashboard : Window
     private Brush Brush(string key) => (Brush)Resources[key];
     private FontFamily DisplayFont() => (FontFamily)Resources["DisplayFont"];
     private static StackPanel Stack() => new();
-    private TextBlock Text(string text, double size = 13, bool muted = false, Thickness? margin = null) => new() { Text = text, FontSize = size, TextWrapping = TextWrapping.Wrap, Foreground = Brush(muted ? "MutedBrush" : "TextBrush"), Margin = margin ?? new Thickness(0) };
+    private TextBlock Text(string key, double size = 13, bool muted = false, Thickness? margin = null)
+    {
+        var text = new TextBlock { FontSize = size, TextWrapping = TextWrapping.Wrap, Foreground = Brush(muted ? "MutedBrush" : "TextBrush"), Margin = margin ?? new Thickness(0) };
+        Localize(() => text.Text = T(key));
+        return text;
+    }
     private FrameworkElement SectionTitle(string title)
     {
-        return new TextBlock { Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, Foreground = Brush("TextBrush"), Margin = new Thickness(0, 0, 0, 5) };
+        var text = Text(title, 16, margin: new Thickness(0, 0, 0, 5));
+        text.FontWeight = FontWeights.SemiBold;
+        text.TextWrapping = TextWrapping.NoWrap;
+        return text;
     }
     private FrameworkElement Card(string title, FrameworkElement content)
     {
@@ -223,13 +255,25 @@ internal sealed partial class Dashboard : Window
         layout.Children.Add(content);
         return new Border { Background = Brush("SurfaceBrush"), BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(12, 8, 12, 6), Margin = new Thickness(2), Child = layout };
     }
-    private FrameworkElement Field(string title, FrameworkElement control)
-    { AutomationProperties.SetName(control, title); var stack = Stack(); stack.Margin = new Thickness(0, 0, 0, 14); var label = Text(title, 12.5, false, new Thickness(0, 0, 0, 7)); label.Foreground = Brush("Ink2Brush"); stack.Children.Add(label); stack.Children.Add(control); return stack; }
+    private FrameworkElement Field(Func<string> title, FrameworkElement control)
+    {
+        var stack = Stack();
+        stack.Margin = new Thickness(0, 0, 0, 14);
+        var label = new TextBlock { FontSize = 12.5, Foreground = Brush("Ink2Brush"), Margin = new Thickness(0, 0, 0, 7), TextWrapping = TextWrapping.Wrap };
+        Localize(() =>
+        {
+            label.Text = title();
+            AutomationProperties.SetName(control, label.Text);
+        });
+        stack.Children.Add(label);
+        stack.Children.Add(control);
+        return stack;
+    }
     private FrameworkElement FolderRow(TextBox text)
     {
         var row = new Grid(); row.ColumnDefinitions.Add(new ColumnDefinition()); row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto }); row.Children.Add(text);
         text.ToolTipOpening += (_, _) => text.ToolTip = text.Text; text.ToolTip = " ";
-        var browse = Button(T("选择…"), () => ChooseFolder(text)); browse.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(browse, 1); row.Children.Add(browse); return row;
+        var browse = Button("选择…", () => ChooseFolder(text)); browse.Margin = new Thickness(8, 0, 0, 0); Grid.SetColumn(browse, 1); row.Children.Add(browse); return row;
     }
     private bool ChooseFolder(TextBox box)
     {
@@ -238,22 +282,23 @@ internal sealed partial class Dashboard : Window
         box.Text = dialog.FolderName;
         return true;
     }
-    private Button Button(string title, Action action, string? style = null)
+    private Button Button(string? title, Action action, string? style = null)
     {
-        var button = new Button { Content = title, Margin = new Thickness(0, 0, 8, 4) }; if (style is not null) button.Style = (Style)Resources[style];
+        var button = new Button { Margin = new Thickness(0, 0, 8, 4) }; if (style is not null) button.Style = (Style)Resources[style];
+        if (title is not null) Localize(() => button.Content = T(title));
         button.Click += (_, _) => { try { action(); } catch (Exception ex) { SetStatus(ex.Message); } }; return button;
     }
     private Button More(params (string Title, Action Action)[] entries)
     {
-        var menu = new ContextMenu(); foreach (var entry in entries) { var item = new MenuItem { Header = entry.Title, Padding = new Thickness(12, 8, 12, 8) }; item.Click += (_, _) => { try { entry.Action(); } catch (Exception ex) { SetStatus(ex.Message); } }; menu.Items.Add(item); }
-        var button = Button(T("更多操作"), () => menu.IsOpen = true); button.ContextMenu = menu; menu.PlacementTarget = button; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom; return button;
+        var menu = new ContextMenu(); foreach (var entry in entries) { var item = new MenuItem { Padding = new Thickness(12, 8, 12, 8) }; Localize(() => item.Header = T(entry.Title)); item.Click += (_, _) => { try { entry.Action(); } catch (Exception ex) { SetStatus(ex.Message); } }; menu.Items.Add(item); }
+        var button = Button("更多操作", () => menu.IsOpen = true); button.ContextMenu = menu; menu.PlacementTarget = button; menu.Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom; return button;
     }
     private FrameworkElement EmptyState(string title, string description)
     {
         var heading = Text(title, 14, true);
         heading.HorizontalAlignment = HorizontalAlignment.Center;
         heading.VerticalAlignment = VerticalAlignment.Center;
-        heading.ToolTip = description;
+        Localize(() => heading.ToolTip = T(description));
         return heading;
     }
     private FrameworkElement TwoColumnListSurface(ListBox images, ListBox texts, FrameworkElement empty)
@@ -261,8 +306,9 @@ internal sealed partial class Dashboard : Window
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(11, GridUnitType.Star) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1) }); grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(9, GridUnitType.Star) });
         grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto }); grid.RowDefinitions.Add(new RowDefinition());
-        var imageHeader = Text(T("图片") + " / " + T("录像"), 15, false, new Thickness(4, 2, 4, 4)); imageHeader.FontWeight = FontWeights.SemiBold; imageHeader.FontFamily = DisplayFont();
-        var textHeader = Text(T("文字"), 15, false, new Thickness(14, 2, 4, 4)); textHeader.FontWeight = FontWeights.SemiBold; textHeader.FontFamily = DisplayFont(); Grid.SetColumn(textHeader, 2);
+        var imageHeader = Text("图片", 15, false, new Thickness(4, 2, 4, 4)); imageHeader.FontWeight = FontWeights.SemiBold; imageHeader.FontFamily = DisplayFont();
+        Localize(() => imageHeader.Text = T("图片") + " / " + T("录像"));
+        var textHeader = Text("文字", 15, false, new Thickness(14, 2, 4, 4)); textHeader.FontWeight = FontWeights.SemiBold; textHeader.FontFamily = DisplayFont(); Grid.SetColumn(textHeader, 2);
         var divider = new Border { Background = Brush("LineBrush"), Margin = new Thickness(0, 2, 0, 2) }; Grid.SetColumn(divider, 1); Grid.SetRowSpan(divider, 2);
         var imagePanel = new FrameworkElementFactory(typeof(WrapPanel)); imagePanel.SetValue(WrapPanel.OrientationProperty, Orientation.Horizontal);
         images.ItemsPanel = new ItemsPanelTemplate { VisualTree = imagePanel }; images.HorizontalContentAlignment = HorizontalAlignment.Left;
@@ -328,6 +374,35 @@ internal sealed partial class Dashboard : Window
         else if (page == DashboardPage.Shelf) shelfList.Focus();
         else settingsById[id].Control.Focus();
     }
+    private void Localize(Action translate)
+    {
+        translate();
+        translations.Add(translate);
+    }
+
+    private void LocalizeChoices(ComboBox control, Func<string[]> choices) => Localize(() =>
+    {
+        var selected = control.SelectedIndex;
+        control.ItemsSource = choices();
+        control.SelectedIndex = selected;
+    });
+
+    private void RefreshLanguage()
+    {
+        Language = XmlLanguage.GetLanguage(UiText.Language);
+        fillingSettings = true;
+        try { foreach (var translate in translations) translate(); }
+        finally { fillingSettings = false; }
+        UpdateShortcutHint();
+        UpdateCapacity();
+        UpdateCollectionState();
+        UpdateDraftState();
+        SendSettingsConfiguration();
+        SendSettingInfo();
+        if (!webConnected) UpdateNativeMedia(mediaShelf, mediaHistory);
+        else if (mediaHistory.Length > 0) _ = SendDashboardMedia();
+    }
+
     public void Reveal() { DesktopLifecycle.FollowForeground(this); Show(); WindowState = WindowState.Normal; Activate(); }
     public void ShowShelfList() { UpdateHistory(); Reveal(); Navigate(DashboardPage.Shelf); }
     public void ShowHistory() { UpdateHistory(); Reveal(); Navigate(DashboardPage.History); }

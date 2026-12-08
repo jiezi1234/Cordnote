@@ -35,7 +35,7 @@ internal static class AppearanceDiagnostics
                 dashboard = new Dashboard(shelf, false, runtime) { Exiting = true };
                 dashboard.ShowAppearance(); dashboard.UpdateLayout();
                 var controls = Descendants(dashboard).ToArray();
-                Check("appearance-controls-have-accessible-English-names", controls.OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "Card size") && controls.OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "Interface language (restart required)"));
+                Check("appearance-controls-have-accessible-English-names", controls.OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "Card size") && controls.OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "Interface language"));
                 Check("English-dashboard-has-no-untranslated-visible-labels", controls.OfType<TextBlock>().Where(t => t.IsVisible).All(t => !System.Text.RegularExpressions.Regex.IsMatch(t.Text, @"\p{IsCJKUnifiedIdeographs}")));
                 Render((FrameworkElement)dashboard.Content, Path.Combine(directory, "appearance-en.png"));
                 var size = controls.OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == "Card size");
@@ -85,20 +85,69 @@ internal static class AppearanceDiagnostics
                 workspace.Show();
                 for (var i = 0; i < 100 && workspace.Loading; i++) await Task.Delay(20);
                 workspace.UpdateLayout(); var editorControls = Descendants(workspace).ToArray();
-                Check("English-workspace-loads-generated-image", workspace.Document is not null && editorControls.OfType<Button>().Any(b => b.Content as string == "Save a copy and hang…"));
+                Check("English-workspace-loads-generated-image", workspace.Document is not null && editorControls.OfType<Button>().Any(b => AutomationProperties.GetName(b) == "Save as…"));
                 Check("editor-icon-controls-have-accessible-names", editorControls.OfType<Button>().Where(b => b.Content as string is "●" or "+" or "−").All(b => !string.IsNullOrWhiteSpace(AutomationProperties.GetName(b))));
                 Check("editor-inputs-have-accessible-names", editorControls.OfType<Slider>().All(s => AutomationProperties.GetName(s) == "Stroke width") && editorControls.OfType<TextBox>().Any(t => AutomationProperties.GetName(t) == "Annotation text"));
                 Render((FrameworkElement)workspace.Content, Path.Combine(directory, "editor-en.png")); workspace.Close(); workspace = null;
-                var language = controls.OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == "Interface language (restart required)"); language.SelectedIndex = 0;
-                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); await Task.Delay(20);
-                Check("language-change-persists-without-replacing-open-UI", runtime.Settings.Language == "zh-CN" && UiText.Language == "en" && dashboard.Title.Contains("Images and history"));
-                Check("language-save-shows-restart-notice", Descendants(dashboard).OfType<TextBlock>().Any(t => t.Text.Contains("Restart the app to apply it.")));
+                if (!await dashboard.SettingsReady.WaitAsync(TimeSpan.FromSeconds(15))) throw new InvalidOperationException("Settings WebView failed to initialize.");
+                var handle = new WindowInteropHelper(dashboard).Handle;
+                var beforeBounds = dashboard.RestoreBounds;
+                var nativeSettings = Ancestors(controls.OfType<ComboBox>().Single(c => AutomationProperties.GetName(c) == "Interface language")).OfType<Viewbox>().First();
+                var nativeLayoutShown = false;
+                nativeSettings.IsVisibleChanged += (_, _) => nativeLayoutShown |= nativeSettings.IsVisible;
+                async Task<bool> WebMatches(string expression)
+                {
+                    for (var i = 0; i < 100; i++)
+                    {
+                        if (await dashboard.InspectSettings(expression) == "true") return true;
+                        await Task.Delay(20);
+                    }
+                    return false;
+                }
+                Task<string> DraftLanguage(int index) => dashboard.InspectSettings(
+                    $"(() => {{ const select = document.getElementById('language'); select.value = '{index}'; select.dispatchEvent(new Event('change', {{ bubbles: true }})); }})()");
+                await dashboard.InspectSettings("""
+                    (() => {
+                        window.initialDashboard = document.querySelector("main");
+                        window.initialCards = [...document.querySelectorAll(".library, .settings-group")];
+                        if (document.querySelector(".media-scope-switch").dataset.scope === "history")
+                            document.querySelector(".media-scope-switch").click();
+                    })()
+                    """);
+                Check("dashboard-history-visible-before-saving-language", await WebMatches("document.querySelector('[data-media-scope]').dataset.mediaScope === 'history'"));
+                await dashboard.InspectSettings("""
+                    (() => {
+                        const search = document.getElementById("history-search");
+                        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(search, "fixture");
+                        search.dispatchEvent(new Event("input", { bubbles: true }));
+                    })()
+                    """);
+                await DraftLanguage(0);
+                for (var i = 0; i < 100 && !save.IsEnabled; i++) await Task.Delay(20);
+                Check("language-selection-is-staged-until-save", UiText.Language == "en" && runtime.Store.LoadSettings().Language == "en" && dashboard.Title.Contains("Images and history"));
+                var localeTimer = System.Diagnostics.Stopwatch.StartNew();
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check("saving-language-applies-and-persists-it", UiText.Language == "zh-CN" && runtime.Store.LoadSettings().Language == "zh-CN");
+                var translated = await WebMatches("document.documentElement.lang === 'zh-CN' && document.querySelector('label[for=language]').textContent === '语言'");
+                checks.Add(new { name = "web-language-update-time", passed = translated, milliseconds = localeTimer.ElapsedMilliseconds });
+                passed &= translated;
+                Check("saving-language-keeps-window-and-layout", dashboard.IsVisible && new WindowInteropHelper(dashboard).Handle == handle && dashboard.RestoreBounds == beforeBounds && !nativeLayoutShown);
+                Check("saving-language-localizes-native-dashboard", dashboard.Title.Contains("截图与历史") && controls.OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "卡片大小") && controls.OfType<TextBlock>().Any(t => t.Text == "已保存"));
+                using (var menu = Program.CreateTrayMenu(shelf, runtime, dashboard, () => { }))
+                    Check("tray-menu-uses-saved-language", menu.Items.Cast<System.Windows.Forms.ToolStripItem>().Any(item => item.Text == "打开控制面板"));
+                Check("saving-language-keeps-web-cards-history-and-search", await WebMatches("""
+                    window.initialDashboard === document.querySelector("main") &&
+                    window.initialCards.every(card => card.isConnected) &&
+                    document.querySelector("[data-media-scope]").dataset.mediaScope === "history" &&
+                    document.getElementById("history-search").value === "fixture"
+                    """));
+                await DraftLanguage(1);
+                for (var i = 0; i < 100 && !save.IsEnabled; i++) await Task.Delay(20);
+                Check("web-language-selection-enables-save", save.IsEnabled && UiText.Language == "zh-CN");
+                save.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check("saving-web-language-switches-back-to-english", UiText.Language == "en" && runtime.Store.LoadSettings().Language == "en" &&
+                    await WebMatches("document.documentElement.lang === 'en' && window.initialDashboard === document.querySelector('main')"));
                 dashboard.Close(); dashboard = null;
-                // Emulate a fresh process using an isolated library and reconstructed windows, with no real startup/clipboard changes.
-                UiText.Language = runtime.Store.LoadSettings().Language;
-                dashboard = new Dashboard(shelf, false, runtime) { Exiting = true }; dashboard.ShowAppearance(); dashboard.UpdateLayout();
-                Check("Chinese-reconstruction-uses-saved-language", dashboard.Title.Contains("截图与历史") && Descendants(dashboard).OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "卡片大小"));
-                Render((FrameworkElement)dashboard.Content, Path.Combine(directory, "appearance-zh.png")); dashboard.Close(); dashboard = null;
             }
             catch (Exception ex) { passed = false; checks.Add(new { name = "appearance-diagnostics-completed", passed = false, error = ex.ToString() }); }
             finally
@@ -111,6 +160,11 @@ internal static class AppearanceDiagnostics
         return app.Run();
     }
     private sealed class Release : IDisposable { public void Dispose() { } }
+    private static IEnumerable<DependencyObject> Ancestors(DependencyObject element)
+    {
+        for (var parent = VisualTreeHelper.GetParent(element); parent is not null; parent = VisualTreeHelper.GetParent(parent))
+            yield return parent;
+    }
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
     {
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)

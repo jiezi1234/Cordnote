@@ -42,6 +42,7 @@ internal sealed partial class LibraryRuntime : IDisposable
     private readonly Dictionary<string, int> leases = new(StringComparer.OrdinalIgnoreCase);
     public event Action<string>? Status;
     public event Action? Changed;
+    internal event Action? LanguageChanged;
     public int Capacity => Settings.ShelfCapacityLimit == 0 ? shelf.DisplayCapacity : Math.Min(shelf.DisplayCapacity, Settings.ShelfCapacityLimit);
     public int TypeCapacity => ShelfZones.TypeCapacity(Capacity);
     internal int ShelfCapacityMaximum(int cardSizePercent) => 2 * ShelfZones.TypeCapacity(shelf.DisplayCapacityForSize(cardSizePercent));
@@ -134,15 +135,27 @@ internal sealed partial class LibraryRuntime : IDisposable
         var all = new[] { settings.ScreenshotFolder, settings.VideoFolder }.Concat(settings.ExtraFolders).Where(p => !string.IsNullOrWhiteSpace(p)).Select(Path.GetFullPath);
         foreach (var folder in all)
             if (folder.Equals(Store.Root, StringComparison.OrdinalIgnoreCase) || folder.StartsWith(Store.Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) throw new ArgumentException(T("不能将应用数据目录用作截图来源。"));
+        var languageOnly = settings.Language != Settings.Language && settings.ExtraFolders.SequenceEqual(Settings.ExtraFolders)
+            && (settings with { Language = Settings.Language, ExtraFolders = Settings.ExtraFolders }) == Settings;
         if (updateDesktop && Desktop is not null) Desktop.Apply(settings, Store.SaveSettings); else Store.SaveSettings(settings);
         Settings = settings;
-        shelf.ReduceMotion = settings.ReduceMotion; shelf.SuppressFullscreen = settings.SuppressFullscreen;
-        shelf.RevealProtectionSeconds = settings.RevealProtectionSeconds;
-        shelf.SetCardSize(settings.CardSizePercent);
-        Collector.Configure(settings); clipboard.Enable(settings.ClipboardEnabled && !settings.Paused);
-        weChatScreenshots?.Enable(settings.ClipboardEnabled && !settings.Paused);
-        Store.EnforceCapacity(Capacity, Now); ScheduleRefresh(false);
-        Report(settings.Paused ? T("收集已暂停；恢复后会补扫新增文件。") : T("设置已保存，开始监听新增图片与录像；首次选择目录不会导入旧文件。"));
+        if (!languageOnly)
+        {
+            shelf.ReduceMotion = settings.ReduceMotion; shelf.SuppressFullscreen = settings.SuppressFullscreen;
+            shelf.RevealProtectionSeconds = settings.RevealProtectionSeconds;
+            shelf.SetCardSize(settings.CardSizePercent);
+            Collector.Configure(settings); clipboard.Enable(settings.ClipboardEnabled && !settings.Paused);
+            weChatScreenshots?.Enable(settings.ClipboardEnabled && !settings.Paused);
+            Store.EnforceCapacity(Capacity, Now); ScheduleRefresh(false);
+        }
+        if (UiText.Language != settings.Language)
+        {
+            UiText.Language = settings.Language;
+            shelf.RefreshLanguage();
+            LanguageChanged?.Invoke();
+        }
+        if (!languageOnly)
+            Report(settings.Paused ? T("收集已暂停；恢复后会补扫新增文件。") : T("设置已保存，开始监听新增图片与录像；首次选择目录不会导入旧文件。"));
     }
     public void TogglePause() => ApplySettings(Settings with { Paused = !Settings.Paused }, false);
     private void CaptureAdded()

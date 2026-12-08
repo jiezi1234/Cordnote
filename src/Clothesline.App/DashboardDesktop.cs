@@ -23,13 +23,22 @@ internal sealed partial class Dashboard
 
         Button HeaderAction(string name, string glyph, string? label, Action run, string style)
         {
-            var button = Button(name, run, style);
+            var button = Button(null, run, style);
             var content = new StackPanel { Orientation = Orientation.Horizontal };
             var icon = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe MDL2 Assets"), FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
             content.Children.Add(icon);
-            if (label is not null) content.Children.Add(new TextBlock { Text = label, Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center });
-            button.Content = content; button.ToolTip = name;
-            System.Windows.Automation.AutomationProperties.SetName(button, name);
+            if (label is not null)
+            {
+                var text = new TextBlock { Margin = new Thickness(7, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+                Localize(() => text.Text = T(label));
+                content.Children.Add(text);
+            }
+            button.Content = content;
+            Localize(() =>
+            {
+                button.ToolTip = T(name);
+                System.Windows.Automation.AutomationProperties.SetName(button, (string)button.ToolTip);
+            });
             button.Height = 29; button.MinHeight = 29; button.Margin = new Thickness(2, 0, 0, 0);
             button.Padding = new Thickness(label is null ? 9 : 12, 0, label is null ? 9 : 12, 0);
             return button;
@@ -39,11 +48,11 @@ internal sealed partial class Dashboard
         pauseCollection.Padding = new Thickness(8, 0, 8, 0);
         pauseCollection.Margin = new Thickness(0);
         commands.Children.Add(pauseCollection);
-        commands.Children.Add(HeaderAction(T("显示 / 收起"), "\uE890", null, controller.Toggle, "QuietButton"));
-        commands.Children.Add(HeaderAction(T("导入图片或录像…"), "\uE710", T("导入"), Import, "PrimaryButton"));
+        commands.Children.Add(HeaderAction("显示 / 收起", "\uE890", null, controller.Toggle, "QuietButton"));
+        commands.Children.Add(HeaderAction("导入图片或录像…", "\uE710", "导入", Import, "PrimaryButton"));
         commands.Children.Add(new Border { Background = Brush("LineBrush"), Width = 1, Height = 16, Margin = new Thickness(8, 0, 4, 0) });
-        commands.Children.Add(HeaderAction(T("收起控制面板"), "\uE921", null, Hide, "QuietButton"));
-        commands.Children.Add(HeaderAction(T("关闭控制面板"), "\uE8BB", null, Hide, "QuietButton"));
+        commands.Children.Add(HeaderAction("收起控制面板", "\uE921", null, Hide, "QuietButton"));
+        commands.Children.Add(HeaderAction("关闭控制面板", "\uE8BB", null, Hide, "QuietButton"));
         var header = new DockPanel();
         DockPanel.SetDock(commands, Dock.Right);
         header.Children.Add(commands);
@@ -130,7 +139,7 @@ internal sealed partial class Dashboard
         }
         IsVisibleChanged += (_, _) => UpdateGithubCardVisibility();
         StateChanged += (_, _) => UpdateGithubCardVisibility();
-        Closed += (_, _) => CloseGithubCard();
+        Closed += (_, _) => { CloseGithubCard(); githubCard?.Card.Dispose(); };
         Loaded += async (_, _) => await StartSettingsWeb();
         Closed += (_, _) => { webClosed = true; mediaClosing.Cancel(); settingsWeb.Dispose(); mediaClosing.Dispose(); };
         return desk;
