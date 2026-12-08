@@ -32,7 +32,7 @@ internal static class AppearanceDiagnostics
                 using (var store = new LibraryStore(root)) store.SaveSettings(new LibrarySettings { ClipboardEnabled = false, Language = "en", Capacity = 100 });
                 using var shelf = new ShelfController(); using var runtime = new LibraryRuntime(shelf, root);
                 Check("persisted-English-applied-before-dashboard", UiText.Language == "en");
-                dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true };
+                dashboard = new Dashboard(shelf, false, runtime) { Exiting = true };
                 dashboard.ShowAppearance(); dashboard.UpdateLayout();
                 var controls = Descendants(dashboard).ToArray();
                 Check("appearance-controls-have-accessible-English-names", controls.OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "Card size") && controls.OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "Interface language (restart required)"));
@@ -96,7 +96,7 @@ internal static class AppearanceDiagnostics
                 dashboard.Close(); dashboard = null;
                 // Emulate a fresh process using an isolated library and reconstructed windows, with no real startup/clipboard changes.
                 UiText.Language = runtime.Store.LoadSettings().Language;
-                dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true }; dashboard.ShowAppearance(); dashboard.UpdateLayout();
+                dashboard = new Dashboard(shelf, false, runtime) { Exiting = true }; dashboard.ShowAppearance(); dashboard.UpdateLayout();
                 Check("Chinese-reconstruction-uses-saved-language", dashboard.Title.Contains("截图与历史") && Descendants(dashboard).OfType<ComboBox>().Any(c => AutomationProperties.GetName(c) == "卡片大小"));
                 Render((FrameworkElement)dashboard.Content, Path.Combine(directory, "appearance-zh.png")); dashboard.Close(); dashboard = null;
             }

@@ -81,7 +81,7 @@ internal static class ScreenQuotaDiagnostics
                 foreach (var locale in UiText.Languages)
                 {
                     UiText.Language = locale.Code;
-                    var dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true };
+                    var dashboard = new Dashboard(shelf, false, runtime) { Exiting = true };
                     try
                     {
                         dashboard.Navigate(DashboardPage.Sources);

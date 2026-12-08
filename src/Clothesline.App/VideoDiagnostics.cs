@@ -111,7 +111,7 @@ internal static class VideoDiagnostics
                 Check("video-drag-retains-source-and-card", File.Exists(incoming) && runtime.Store.Find(entry.Id)?.State == EntryState.Shelf && shelf.Count == 1);
                 runtime.Archive(entry.Id); Check("video-archive-keeps-source", runtime.Store.Find(entry.Id)?.State == EntryState.History && File.Exists(incoming));
                 runtime.Restore(entry.Id); runtime.RefreshShelf(false); Check("video-restore", runtime.Store.Find(entry.Id)?.State == EntryState.Shelf && shelf.Count == 1);
-                dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true }; dashboard.ShowShelfList();
+                dashboard = new Dashboard(shelf, false, runtime) { Exiting = true }; dashboard.ShowShelfList();
                 Capture(dashboard, Path.Combine(directory, "video-shelf-list.png")); dashboard.Close(); dashboard = null;
                 var released = false; player = new VideoWorkspace(incoming, path => new Lease(runtime.AcquireLease(path), () => released = true)); player.Show();
                 Check("native-player-opens-generated-video", await player.Ready.WaitAsync(TimeSpan.FromSeconds(25)));
@@ -129,7 +129,7 @@ internal static class VideoDiagnostics
                 // Force an old timestamp through the public restore/archive lifecycle.
                 runtime.Store.Restore(entry.Id, 25, LibraryRuntime.Now); runtime.Store.Archive(entry.Id, LibraryRuntime.Now - (long)TimeSpan.FromDays(8).TotalMilliseconds);
                 runtime.Cleanup(); Check("video-expiry-forgets-reference-keeps-file", runtime.Store.Find(entry.Id) is null && File.Exists(incoming));
-                dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true }; dashboard.ShowSources(); dashboard.UpdateLayout();
+                dashboard = new Dashboard(shelf, false, runtime) { Exiting = true }; dashboard.ShowSources(); dashboard.UpdateLayout();
                 Check("recording-folder-control-accessible", Find<TextBox>(dashboard).Any(t => System.Windows.Automation.AutomationProperties.GetName(t) == T("录像目录")));
                 Find<TextBox>(dashboard).First(t => System.Windows.Automation.AutomationProperties.GetName(t) == T("录像目录")).Text = @"C:\Clothesline-test\Recordings";
                 dashboard.UpdateLayout();

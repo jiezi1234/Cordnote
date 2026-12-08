@@ -34,7 +34,7 @@ internal static class DashboardDiagnostics
                 using var shelf = new ShelfController();
                 using var runtime = new LibraryRuntime(shelf, Path.Combine(directory, "library-" + Guid.NewGuid().ToString("N")));
                 runtime.ApplySettings(runtime.Settings with { Capacity = 25, ClipboardEnabled = false }, false);
-                dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true };
+                dashboard = new Dashboard(shelf, false, runtime) { Exiting = true };
                 using var trayMenu = Program.CreateTrayMenu(shelf, runtime, dashboard, () => { });
                 Check("tray-menu-order-and-separators", trayMenu.Items.Cast<Forms.ToolStripItem>()
                     .Select(item => item is Forms.ToolStripSeparator ? null : item.Text)
@@ -371,7 +371,11 @@ internal static class DashboardDiagnostics
                 Check("save-remains-inside-small-window", bounds.Left >= 0 && bounds.Bottom <= ((FrameworkElement)dashboard.Content).ActualHeight && bounds.Right <= ((FrameworkElement)dashboard.Content).ActualWidth);
                 await Task.Delay(400); // Wait for WebView2 to present the resized surface.
                 Capture(dashboard, Path.Combine(directory, "dashboard-small.png"));
-                dashboard.Hide(); dashboard.Show(); dashboard.UpdateLayout();
+                protection.SelectedIndex = 2;
+                Click("关闭控制面板");
+                Check("dashboard-close-button-hides-without-quitting", !dashboard.IsVisible && app.Windows.Cast<Window>().Contains(dashboard));
+                ClickTray("打开控制面板"); dashboard.UpdateLayout();
+                Check("tray-reopens-dashboard-with-unsaved-settings", dashboard.IsVisible && dashboard.HasUnsavedChanges && protection.SelectedIndex == 2);
                 for (var i = 0; i < 40 && contributionRequests < 3; i++) await Task.Delay(50);
                 await Task.Delay(200);
                 Check("failed-github-refresh-keeps-last-available-data", contributionRequests == 3 && await GithubShowsContributions(22));
@@ -379,7 +383,7 @@ internal static class DashboardDiagnostics
                 foreach (var locale in UiText.Languages)
                 {
                     UiText.Language = locale.Code;
-                    dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true }; dashboard.ShowAppearance(); dashboard.UpdateLayout();
+                    dashboard = new Dashboard(shelf, false, runtime) { Exiting = true }; dashboard.ShowAppearance(); dashboard.UpdateLayout();
                     await dashboard.SettingsReady.WaitAsync(TimeSpan.FromSeconds(15));
                     Check("localized-coss-settings-" + locale.Code, Action("保存设置").IsVisible && await Web("document.documentElement.lang") == JsonSerializer.Serialize(locale.Code) && await Web("document.querySelector('#language').options.length") == "2");
                     Capture(dashboard, Path.Combine(directory, "dashboard-" + locale.Code + ".png"));

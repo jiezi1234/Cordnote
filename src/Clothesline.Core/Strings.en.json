@@ -146,6 +146,7 @@
   "操作失败：": "Operation failed: ",
   "操作未完成：": "Operation did not complete: ",
   "收起控制面板": "Hide dashboard",
+  "关闭控制面板": "Close dashboard",
   "收集剪贴板纯图片（默认关闭）": "Collect image-only clipboard content (off by default)",
   "收集已暂停；恢复后会补扫新增文件。": "Collection paused. New files will be scanned when resumed.",
   "收集设置": "Collection settings",

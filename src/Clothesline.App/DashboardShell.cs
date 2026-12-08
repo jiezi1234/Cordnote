@@ -74,7 +74,7 @@ internal sealed partial class Dashboard : Window
     public bool Exiting { get; set; }
     internal bool HasUnsavedChanges => DraftFingerprint() != savedFingerprint;
 
-    public Dashboard(ShelfController controller, bool shortcutRegistered, Action quit, LibraryRuntime? library = null)
+    public Dashboard(ShelfController controller, bool shortcutRegistered, LibraryRuntime? library = null)
     {
         this.library = library; Resources = DashboardTheme.Create();
         if (!SystemParameters.HighContrast)
@@ -108,7 +108,7 @@ internal sealed partial class Dashboard : Window
         settingsGroups = CreateSettingGroups();
         settingsById = settingsGroups.SelectMany(group => group.Fields).ToDictionary(field => field.Id);
         BuildNativeSettings();
-        Content = new Border { BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(1), Child = CreateDesktop(controller, quit) };
+        Content = new Border { BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(1), Child = CreateDesktop(controller) };
         SourceInitialized += (_, _) => Native.EnableWindowShadow(new System.Windows.Interop.WindowInteropHelper(this).Handle);
         UiAccessibility.Install(this); UiAccessibility.LiveStatus(this, status);
         UiAccessibility.LiveStatus(this, settingsStatus);

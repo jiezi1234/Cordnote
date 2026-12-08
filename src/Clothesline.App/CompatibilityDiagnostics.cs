@@ -69,7 +69,7 @@ internal static class CompatibilityDiagnostics
                     var fixture = DemoAssets.Create(Path.Combine(run, "fixtures"))[0];
                     await runtime.Collector.ImportExternal(fixture.Path);
                     runtime.RefreshShelf(false);
-                    var dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true };
+                    var dashboard = new Dashboard(shelf, false, runtime) { Exiting = true };
                     try
                     {
                         dashboard.ShowShelfList(); dashboard.UpdateLayout();
@@ -144,7 +144,7 @@ internal static class CompatibilityDiagnostics
                     {
                         UiText.Language = locale.Code;
                         runtime.ApplySettings(runtime.Settings with { Language = locale.Code });
-                        dashboard = new Dashboard(shelf, false, () => { }, runtime) { Exiting = true };
+                        dashboard = new Dashboard(shelf, false, runtime) { Exiting = true };
                         try
                         {
                             dashboard.ShowAppearance(); dashboard.UpdateLayout();

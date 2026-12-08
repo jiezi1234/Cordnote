@@ -91,7 +91,7 @@ internal static class LibraryDiagnostics
                 runtime.RefreshShelf(false);
                 // Render example configuration rather than publishing any machine-specific paths.
                 runtime.ApplySettings(runtime.Settings with { ScreenshotFolder = @"C:\Example\Screenshots", Paused = true });
-                var dashboard = new Dashboard(shelf, true, () => { }, runtime) { Exiting = true };
+                var dashboard = new Dashboard(shelf, true, runtime) { Exiting = true };
                 dashboard.Show(); await Task.Delay(200); Render((FrameworkElement)dashboard.Content, Path.Combine(output, "stage1-settings.png"));
                 dashboard.ShowHistory(); await Task.Delay(100); Render((FrameworkElement)dashboard.Content, Path.Combine(output, "stage1-history.png"));
                 dashboard.Close();

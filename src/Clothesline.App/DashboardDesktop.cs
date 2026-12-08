@@ -14,7 +14,7 @@ internal sealed partial class Dashboard
 {
     private DashboardPage currentSection = DashboardPage.Sources;
 
-    private FrameworkElement CreateDesktop(ShelfController controller, Action quit)
+    private FrameworkElement CreateDesktop(ShelfController controller)
     {
         var desk = new Grid { Background = Brush("CanvasBrush"), ClipToBounds = true };
         desk.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
@@ -43,7 +43,7 @@ internal sealed partial class Dashboard
         commands.Children.Add(HeaderAction(T("导入图片或录像…"), "\uE710", T("导入"), Import, "PrimaryButton"));
         commands.Children.Add(new Border { Background = Brush("LineBrush"), Width = 1, Height = 16, Margin = new Thickness(8, 0, 4, 0) });
         commands.Children.Add(HeaderAction(T("收起控制面板"), "\uE921", null, Hide, "QuietButton"));
-        commands.Children.Add(HeaderAction(T("退出"), "\uE8BB", null, quit, "QuietButton"));
+        commands.Children.Add(HeaderAction(T("关闭控制面板"), "\uE8BB", null, Hide, "QuietButton"));
         var header = new DockPanel();
         DockPanel.SetDock(commands, Dock.Right);
         header.Children.Add(commands);

@@ -52,9 +52,8 @@ internal static class Program
         using var shortcut = new ShelfHotKeys(controller.Show, controller.HideFromShortcut, library.ToggleShelfArchive,
             library.Settings.ShowShortcut, library.Settings.HideShortcut, library.Settings.ClearShortcut);
         library.Desktop = DesktopPreferences.Create(shortcut);
-        Dashboard? dashboard = null;
-        void Quit() { if (!library.TryCloseWorkspaces()) return; if (dashboard is not null) dashboard.Exiting = true; app.Shutdown(); }
-        dashboard = new Dashboard(controller, shortcut.Registered, Quit, library);
+        var dashboard = new Dashboard(controller, shortcut.Registered, library);
+        void Quit() { if (!library.TryCloseWorkspaces()) return; dashboard.Exiting = true; app.Shutdown(); }
         using var tray = new Forms.NotifyIcon { Text = T("绳笺 Cordnote · 截图与历史"), Icon = CreateIcon(), Visible = true };
         using var menu = CreateTrayMenu(controller, library, dashboard, Quit);
         tray.ContextMenuStrip = menu;

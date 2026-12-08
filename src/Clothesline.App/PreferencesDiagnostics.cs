@@ -131,7 +131,7 @@ internal static class PreferencesDiagnostics
                     clearKeys.Dispatch(originalKey);
                     Check("shortcut-can-take-the-restored-batch-down-again", runtime.Store.Entries(EntryState.Shelf).Count == 0);
                 }
-                var dashboard = new Dashboard(shelf, true, () => { }, runtime) { Exiting = true };
+                var dashboard = new Dashboard(shelf, true, runtime) { Exiting = true };
                 dashboard.ShowDesktopSettings(); dashboard.UpdateLayout(); Render((FrameworkElement)dashboard.Content, Path.Combine(directory, "preferences.png")); dashboard.Close();
             }
             catch (Exception ex) { passed = false; checks.Add(new { name = "preferences-diagnostics-completed", passed = false, error = ex.ToString() }); }

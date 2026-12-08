@@ -120,7 +120,7 @@ internal static class Diagnostics
                     Check("hotkey-conflict-is-detected", !conflict.Registered, new { initialRegistration = hotkey.Registered });
                 }
                 using var controller = new ShelfController();
-                var dashboard = new Dashboard(controller, true, () => { }) { Exiting = true };
+                var dashboard = new Dashboard(controller, true) { Exiting = true };
                 controller.Start(false);
                 var emptyForeground = Native.GetForegroundWindow();
                 controller.Toggle(); await Task.Delay(250);
