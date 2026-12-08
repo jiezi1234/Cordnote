@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Specialized;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Automation;
@@ -101,6 +102,15 @@ internal class OverlayWindow : Window
         if (entranceClock is not null && entranceCompleted is not null) entranceClock.Completed -= entranceCompleted;
         entranceClock = null; entranceCompleted = null;
     }
+    internal void FadeForShelfDismiss(AnimationClock fade)
+    {
+        var opacity = Opacity;
+        opacityGeneration++;
+        DetachEntranceClock();
+        BeginAnimation(OpacityProperty, null);
+        Opacity = opacity;
+        ApplyAnimationClock(OpacityProperty, fade);
+    }
     public virtual void StopMotion()
     {
         opacityGeneration++; DetachEntranceClock(); BeginAnimation(OpacityProperty, null);
@@ -167,6 +177,8 @@ internal sealed class CardWindow : OverlayWindow
     public bool Busy { get; private set; }
     public bool InteractionActive => Busy || copying || down is not null || clickTimer.IsEnabled;
     private bool copying;
+    private bool copyDismissing;
+    private (CancellationTokenSource Cancellation, Task<DataObject> Data)? pendingClickCopy;
     public event Action<string>? Status;
     public event Action? Copied;
     internal void NotifyCopied() => Copied?.Invoke();
@@ -242,7 +254,7 @@ internal sealed class CardWindow : OverlayWindow
         var clip = new Border { Width = 14, Height = 28, Background = DemoAssets.Brush("#BC8F58"), CornerRadius = new CornerRadius(3), VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Center };
         root.Children.Add(clip);
         var remove = new Button { Content = "×", Width = 24, Height = 24, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 23, 4, 0), Background = DemoAssets.Brush("#F7FAF6"), Foreground = DemoAssets.Brush("#355446"), BorderThickness = new Thickness(0), Focusable = false, ToolTip = T("取下到历史（保留文件）") };
-        remove.Click += (_, _) => { clickTimer.Stop(); TakeDown?.Invoke(this); };
+        remove.Click += (_, _) => { CancelClickCopy(); TakeDown?.Invoke(this); };
         AutomationProperties.SetName(remove, T("取下") + item.Title);
         root.Children.Add(remove);
         if (item.IsText)
@@ -252,22 +264,29 @@ internal sealed class CardWindow : OverlayWindow
         }
         var layout = new Grid { Width = DesktopGeometry.CardWidth, Height = DesktopGeometry.CardHeight }; layout.Children.Add(root);
         Content = new Viewbox { Child = layout, Stretch = Stretch.Uniform };
-        clickTimer.Tick += (_, _) => { clickTimer.Stop(); Copy(true); };
+        clickTimer.Tick += async (_, _) =>
+        {
+            clickTimer.Stop();
+            if (pendingClickCopy is not { } pending) return;
+            pendingClickCopy = null;
+            using var cancellation = pending.Cancellation;
+            await Copy(true, pending.Data);
+        };
         holdTimer.Tick += (_, _) =>
         {
             holdTimer.Stop(); if (down is null || Busy || Mouse.LeftButton != MouseButtonState.Pressed) return;
-            down = null; clickTimer.Stop(); surface.ReleaseMouseCapture();
+            down = null; CancelClickCopy(); surface.ReleaseMouseCapture();
             try { WorkspaceRequested?.Invoke(Item, !Item.IsVideo); } catch (Exception ex) { Report(ex.Message); }
         };
         surface.MouseLeftButtonDown += Down;
         surface.MouseMove += Move;
         surface.MouseLeftButtonUp += Up;
         surface.LostMouseCapture += (_, _) => { down = null; holdTimer.Stop(); };
-        MouseEnter += (_, _) => { InvalidateSnapshot(); if (!Retiring && !BatchTakeDownPending) StopMotion(); };
+        MouseEnter += (_, _) => { InvalidateSnapshot(); if (!Retiring && !BatchTakeDownPending && !copyDismissing) StopMotion(); };
         surface.MouseEnter += (_, _) => { if (!Busy && !Item.IsText) { caption.Text = T("单击复制 · 拖动排序或拖出"); caption.ToolTip = caption.Text; InvalidateSnapshot(); } };
         surface.MouseLeave += (_, _) => { InvalidateSnapshot(); if (!Busy && !Item.IsText) { caption.Text = item.Title; caption.ToolTip = item.Title; } };
         var menu = new ContextMenu();
-        Add(menu, item.IsText ? T("复制文字") : item.IsVideo ? T("复制录像文件") : T("复制图片"), () => Copy(false));
+        Add(menu, item.IsText ? T("复制文字") : item.IsVideo ? T("复制录像文件") : T("复制图片"), () => _ = Copy(false));
         if (!item.IsText) Add(menu, item.IsVideo ? T("播放录像") : T("预览与缩放"), () => WorkspaceRequested?.Invoke(item, false));
         if (!item.IsVideo && !item.IsText) Add(menu, T("编辑图片…"), () => WorkspaceRequested?.Invoke(item, true));
         if (!item.IsText) Add(menu, item.IsVideo ? T("用默认应用打开") : T("打开图片"), () => ShellTransfer.Open(item.Path));
@@ -280,10 +299,10 @@ internal sealed class CardWindow : OverlayWindow
         Add(menu, T("取下右侧全部（跨页）"), () => BatchArchiveRequested?.Invoke(item, ArchiveScope.Right));
         Add(menu, T("全部取下到历史"), () => BatchArchiveRequested?.Invoke(item, ArchiveScope.All));
         Add(menu, T("将文件移入回收站"), () => { if (RecycleRequested is not null) RecycleRequested(item); else Report(ShellTransfer.Recycle(item.Path)); DragEnded?.Invoke(); });
-        menu.Opened += (_, _) => { StopMotion(); Busy = true; clickTimer.Stop(); holdTimer.Stop(); };
+        menu.Opened += (_, _) => { StopMotion(); Busy = true; CancelClickCopy(); holdTimer.Stop(); };
         menu.Closed += (_, _) => Busy = false;
         surface.ContextMenu = menu;
-        Closed += (_, _) => { closed = true; StopMotion(); clickTimer.Stop(); holdTimer.Stop(); feedbackTimer.Stop(); };
+        Closed += (_, _) => { closed = true; StopMotion(); CancelClickCopy(); holdTimer.Stop(); feedbackTimer.Stop(); };
     }
     public override void Present(PixelRect rect, bool animate)
     {
@@ -301,8 +320,9 @@ internal sealed class CardWindow : OverlayWindow
     public override void StopMotion() { base.StopMotion(); motion.Stop(); }
     internal void SetStackEmphasis(PixelRect bounds, bool emphasized, bool animate)
     {
-        StopMotion();
         surface.BorderBrush = DemoAssets.Brush(emphasized ? "#709780" : "#D6DED6"); InvalidateSnapshot();
+        if (!IsVisible) return;
+        StopMotion();
         Native.Place(this, bounds, emphasized);
         if (emphasized && animate) motion.Emphasize();
     }
@@ -311,10 +331,21 @@ internal sealed class CardWindow : OverlayWindow
         if (closed) return;
         if (Retiring) { Close(); return; }
         CancelInteraction(); base.Dismiss();
+        if (!copyDismissing) return;
+        copyDismissing = false;
+        Native.SetInputTransparent(this, false);
+        IsHitTestVisible = true;
+    }
+    internal void BeginCopyDismiss(AnimationClock fade)
+    {
+        if (!Native.SetInputTransparent(this, true)) { Dismiss(); return; }
+        copyDismissing = true;
+        IsHitTestVisible = false;
+        FadeForShelfDismiss(fade);
     }
     private void CancelInteraction()
     {
-        clickTimer.Stop(); holdTimer.Stop(); down = null; surface.ReleaseMouseCapture();
+        CancelClickCopy(); holdTimer.Stop(); down = null; surface.ReleaseMouseCapture();
         if (surface.ContextMenu is not null) surface.ContextMenu.IsOpen = false;
     }
     public void Retire(bool animate, TimeSpan? delay = null)
@@ -364,7 +395,7 @@ internal sealed class CardWindow : OverlayWindow
     private void Down(object sender, MouseButtonEventArgs e)
     {
         StopMotion();
-        clickTimer.Stop(); holdTimer.Stop();
+        CancelClickCopy(); holdTimer.Stop();
         if (e.ClickCount == 2)
         {
             down = null;
@@ -378,7 +409,7 @@ internal sealed class CardWindow : OverlayWindow
         if (down is not Point start || e.LeftButton != MouseButtonState.Pressed || Busy) return;
         var p = e.GetPosition(this); // Keep the drag threshold in window DIPs, independent of the Viewbox size.
         if (Math.Abs(p.X - start.X) < SystemParameters.MinimumHorizontalDragDistance && Math.Abs(p.Y - start.Y) < SystemParameters.MinimumVerticalDragDistance) return;
-        down = null; holdTimer.Stop(); surface.ReleaseMouseCapture(); clickTimer.Stop(); Busy = true;
+        down = null; holdTimer.Stop(); surface.ReleaseMouseCapture(); CancelClickCopy(); Busy = true;
         try { var result = DragRequested is null ? ShellTransfer.Drag(this, Item) : await DragRequested(this); if (!closed && result.Length > 0) Report(result); }
         catch (Exception ex) { if (!closed) Report(T("拖拽未完成：") + ex.Message); }
         finally { Busy = false; if (!closed) DragEnded?.Invoke(); }
@@ -386,24 +417,50 @@ internal sealed class CardWindow : OverlayWindow
     private void Up(object sender, MouseButtonEventArgs e)
     {
         if (down is null) return;
-        down = null; holdTimer.Stop(); surface.ReleaseMouseCapture(); clickTimer.Start(); e.Handled = true;
+        down = null; holdTimer.Stop(); surface.ReleaseMouseCapture(); e.Handled = true;
+        if (copying) return;
+        if (Item.IsText) { _ = Copy(true); return; }
+
+        // Decode while Windows is still distinguishing a single click from a double click.
+        var cancellation = new CancellationTokenSource();
+        var token = cancellation.Token;
+        pendingClickCopy = (cancellation, Task.Run(() => ShellTransfer.CopyDataAsync(Item.Path, token), token));
+        surface.Cursor = Cursors.AppStarting;
+        clickTimer.Start();
     }
-    private async void Copy(bool retract)
+    private void CancelClickCopy()
+    {
+        clickTimer.Stop();
+        if (pendingClickCopy is not { } pending) return;
+        pendingClickCopy = null;
+        surface.Cursor = null;
+        pending.Cancellation.Cancel();
+        _ = ObserveCancelledCopy(pending.Cancellation, pending.Data);
+    }
+    private static async Task ObserveCancelledCopy(CancellationTokenSource cancellation, Task<DataObject> data)
+    {
+        using (cancellation)
+            try { await data.ConfigureAwait(false); }
+            catch { } // A cancelled or superseded click must not change the clipboard or show a copy error.
+    }
+    private async Task Copy(bool retract, Task<DataObject>? prepared = null)
     {
         if (copying || closed) return;
-        if (!File.Exists(Item.Path)) { Report(T("原文件已移走，可在历史中查看失效记录。")); return; }
         copying = true;
         try
         {
-            var data = await ShellTransfer.CopyDataAsync(Item.Path);
+            var data = await (prepared ?? ShellTransfer.CopyDataAsync(Item.Path));
             if (closed) return;
-            Clipboard.SetDataObject(data, true);
-            Report(Item.IsText ? T("已复制文字") : Item.IsVideo ? T("已复制录像文件") : T("已复制原图"));
-            if (retract) Copied?.Invoke();
+            await ShellTransfer.WriteClipboardAsync(data);
+            if (closed) return;
+            var message = Item.IsText ? T("已复制文字") : Item.IsVideo ? T("已复制录像文件") : T("已复制原图");
+            if (retract) { Copied?.Invoke(); Status?.Invoke(message); }
+            else Report(message);
         }
+        catch (FileNotFoundException) { Report(T("原文件已移走，可在历史中查看失效记录。")); }
         catch (System.Runtime.InteropServices.COMException) { Report(T("剪贴板正在被占用，请稍后再试。")); }
         catch (Exception ex) { Report(T("操作未完成：") + ex.Message); }
-        finally { copying = false; }
+        finally { copying = false; surface.Cursor = null; }
     }
     private void Report(string text)
     {

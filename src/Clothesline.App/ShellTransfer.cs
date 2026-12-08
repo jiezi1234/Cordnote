@@ -3,23 +3,46 @@ using System.Diagnostics;
 using System.Collections.Specialized;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Windows;
 using System.Windows.Interop;
 using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using Clothesline.Core;
 
 namespace Clothesline.App;
 
 internal static class ShellTransfer
 {
+    private static readonly Lazy<Task<Dispatcher>> clipboardDispatcher = new(() =>
+    {
+        var ready = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            ready.SetResult(Dispatcher.CurrentDispatcher);
+            Dispatcher.Run();
+        }) { IsBackground = true, Name = "Cordnote clipboard" };
+        thread.SetApartmentState(ApartmentState.STA);
+        thread.Start();
+        return ready.Task;
+    });
+
+    internal static async Task WriteClipboardAsync(DataObject data)
+    {
+        // Persist the same formats after exit, but let OLE materialize them away from the shelf's UI thread.
+        var dispatcher = await clipboardDispatcher.Value.ConfigureAwait(false);
+        await dispatcher.InvokeAsync(() => Clipboard.SetDataObject(data, true)).Task.ConfigureAwait(false);
+    }
+
     internal static DataObject CopyData(string path)
         => MediaFiles.IsText(path) ? TextData(TextContent.Read(path)) : BuildData(path, MediaFiles.IsVideo(path) ? null : ImageFiles.Read(path));
-    internal static async Task<DataObject> CopyDataAsync(string path)
+    internal static async Task<DataObject> CopyDataAsync(string path, CancellationToken cancellation = default)
     {
-        if (MediaFiles.IsText(path)) return TextData(await Task.Run(() => TextContent.Read(path)));
-        var image = MediaFiles.IsVideo(path) ? null : await ImageDecoder.Read(path);
-        var png = image is null ? null : await Task.Run(() => ImageFiles.Png(image));
+        if (MediaFiles.IsText(path)) return TextData(await Task.Run(() => TextContent.Read(path), cancellation).ConfigureAwait(false));
+        var image = MediaFiles.IsVideo(path) ? null : await ImageDecoder.Read(path, cancellation: cancellation).ConfigureAwait(false);
+        var png = image is null ? null : await Task.Run(() => ImageFiles.Png(image), cancellation).ConfigureAwait(false);
+        cancellation.ThrowIfCancellationRequested();
         return BuildData(path, image, png);
     }
     internal static DataObject TextData(string text)

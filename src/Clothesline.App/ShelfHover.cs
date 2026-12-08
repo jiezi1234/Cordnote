@@ -18,8 +18,9 @@ internal sealed partial class ShelfController
     {
         if (emphasizedCard is not { } previous) return;
         emphasizedCard = null;
-        if (!previous.IsVisible || previous.Retiring) return;
+        if (previous.Retiring) return;
         previous.SetStackEmphasis(emphasizedHome, false, false);
+        if (!previous.IsVisible) return;
         // Restore just this card's original layer. Do not raise the row above another app.
         var index = cards.IndexOf(previous);
         var next = index < 0 ? null : cards.Skip(index + 1).FirstOrDefault(c => c.IsVisible && !c.Retiring);

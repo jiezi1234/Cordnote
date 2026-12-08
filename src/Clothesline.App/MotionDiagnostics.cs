@@ -119,6 +119,32 @@ internal static class MotionDiagnostics
                     Check("rapid-list-updates-bound-retiring-window-count", shelf.RetiringCount <= shelf.DisplayCapacity);
                     shelf.Hide(); Check("rapid-hide-leaves-no-animation-clocks", shelf.RetiringCount == 0 && app.Windows.OfType<CardWindow>().All(w => !w.MotionRunning));
                 }
+                using (var shelf = new ShelfController(() => true) { SuppressFullscreen = false })
+                {
+                    shelf.SetItems(fixtures.Take(2), true);
+                    await Task.Delay(750);
+                    var row = app.Windows.OfType<CardWindow>().Where(w => w.IsVisible).ToArray();
+                    var rope = app.Windows.OfType<RopeWindow>().Single();
+                    var copied = row[0];
+                    copied.NotifyCopied();
+                    Check("copy-fades-rope-and-cards-without-intercepting-input", !shelf.Visible && rope.IsVisible && rope.HasAnimatedProperties
+                        && row.All(w => w.IsVisible && w.HasAnimatedProperties && !w.IsHitTestVisible && (Native.GetWindowLongPtrW(new WindowInteropHelper(w).Handle, -20).ToInt64() & 0x20) != 0));
+                    var fadedTogether = false;
+                    for (var i = 0; i < 40 && rope.IsVisible; i++)
+                    {
+                        await Task.Delay(15);
+                        fadedTogether |= rope.Opacity is > 0 and < 1 && row.All(w => Math.Abs(w.Opacity - rope.Opacity) < .001);
+                    }
+                    Check("copy-fade-shows-intermediate-opacity-in-sync", fadedTogether);
+                    Check("copy-fade-hides-the-row-and-keeps-its-items", !rope.IsVisible && !rope.HasAnimatedProperties
+                        && row.All(w => !w.IsVisible && !w.HasAnimatedProperties && w.IsHitTestVisible) && shelf.Count == 2);
+
+                    shelf.Show(); await Task.Delay(750);
+                    copied.NotifyCopied(); shelf.Show(); await Task.Delay(300);
+                    Check("reopening-during-copy-fade-keeps-the-row-visible", shelf.Visible && rope.IsVisible && row.All(w => w.IsVisible && w.Opacity == 1 && w.IsHitTestVisible));
+                    shelf.ReduceMotion = true; copied.NotifyCopied();
+                    Check("copy-hides-immediately-with-reduced-motion", !shelf.Visible && !rope.IsVisible && row.All(w => !w.IsVisible && !w.HasAnimatedProperties));
+                }
                 Check("controller-disposal-leaves-no-overlay-windows", app.Windows.Count == initialWindows);
                 using (var shelf = new ShelfController(() => true) { SuppressFullscreen = false })
                 {

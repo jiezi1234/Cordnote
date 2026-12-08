@@ -9,6 +9,7 @@ using System.Threading.Tasks;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using System.Windows;
+using System.Windows.Media.Animation;
 using Clothesline.Core;
 using Microsoft.Win32;
 
@@ -27,6 +28,8 @@ internal sealed partial class ShelfController : IDisposable
     private readonly DispatcherTimer timer;
     private DispatcherTimer? batchEntrance;
     private DispatcherTimer? batchTakeDown;
+    private AnimationClock? copyDismissClock;
+    private DispatcherTimer? copyDismissCleanup;
     private MonitorInfo? activeMonitor;
     private PixelRect shelfArea;
     private double scale = 1;
@@ -76,6 +79,7 @@ internal sealed partial class ShelfController : IDisposable
     internal void RefreshMotion()
     {
         if (disposed || MotionAllowed) return;
+        if (copyDismissClock is not null) Dismiss();
         if (batchEntrance?.IsEnabled == true) Present();
         hoverPreview.StopMotion(); textHover.StopMotion();
         rope.StopMotion(); foreach (var card in cards) card.StopMotion(); CloseRetiring(); FinishBatchTakeDown();
@@ -108,6 +112,7 @@ internal sealed partial class ShelfController : IDisposable
             if (reveal && !presented) Show(hang);
             return;
         }
+        if (copyDismissClock is not null) Dismiss();
         ResetShelfHover();
         var wasVisible = presented;
         var previous = cards.ToDictionary(c => CardKey(c.Item));
@@ -178,7 +183,7 @@ internal sealed partial class ShelfController : IDisposable
         card.Closed += (_, _) => { hoverPreview.ClearFor(card); textHover.ClearFor(card); };
         card.DragRequested = DragCardWithPreview; AttachDropTarget(card);
         card.Status += text => Status?.Invoke(text);
-        card.Copied += Hide;
+        card.Copied += HideAfterCopy;
         card.TakeDown += Remove;
         card.RecycleRequested = sampleMode ? null : entry => RecycleRequested?.Invoke(entry);
         card.ExportRequested = (entry, desktop) => ExportRequested?.Invoke(entry, desktop);
@@ -215,6 +220,37 @@ internal sealed partial class ShelfController : IDisposable
         Prepare(monitor); gate.Show(clock.ElapsedMilliseconds); Present(stagger);
     }
     public void Hide() { gate.Hide(); Dismiss(); }
+    private void HideAfterCopy()
+    {
+        if (!presented) return;
+        if (!MotionAllowed || SessionBlocked) { Hide(); return; }
+
+        gate.Hide(); presented = false;
+        batchEntrance?.Stop(); batchEntrance = null;
+        textHover.Hide(); hoverPreview.Hide(); HideDropTarget();
+        CloseRetiring(); FinishBatchTakeDown();
+
+        // A shared clock keeps the rope and its cards in sync without moving the windows.
+        var fade = new DoubleAnimation { To = 0, Duration = TimeSpan.FromMilliseconds(140), FillBehavior = FillBehavior.HoldEnd }.CreateClock();
+        copyDismissClock = fade;
+        fade.Completed += CopyDismissCompleted;
+        foreach (var card in cards.Where(card => card.IsVisible)) card.BeginCopyDismiss(fade);
+        rope.FadeForShelfDismiss(fade);
+    }
+    private void CopyDismissCompleted(object? sender, EventArgs e)
+    {
+        var pending = new Queue<OverlayWindow>(cards.Where(card => card.IsVisible));
+        pending.Enqueue(rope);
+        var cleanup = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMilliseconds(16) };
+        copyDismissCleanup = cleanup;
+        cleanup.Tick += (_, _) =>
+        {
+            // Hiding even a transparent layered window can require synchronous compositor work.
+            if (pending.TryDequeue(out var window)) window.Dismiss();
+            if (pending.Count == 0) Dismiss();
+        };
+        cleanup.Start();
+    }
     public void HideFromShortcut() { if (!CardInteractionBusy) Hide(); }
     private void Remove(CardWindow card)
     {
@@ -249,7 +285,8 @@ internal sealed partial class ShelfController : IDisposable
     private void Tick()
     {
         if (SessionBlocked) return;
-        if (presented && DesktopLifecycle.IsCurrent(rope) == false) { Hide(); activeMonitor = null; return; }
+        if ((presented || copyDismissClock is not null) && DesktopLifecycle.IsCurrent(rope) == false) { Hide(); activeMonitor = null; return; }
+        if (copyDismissClock is not null) return;
         var now = clock.ElapsedMilliseconds;
         if (now >= nextPrune) { nextPrune = now + 2000; Prune(); }
         var cursor = Native.Cursor;
@@ -268,6 +305,7 @@ internal sealed partial class ShelfController : IDisposable
     }
     private void Present(bool stagger = false)
     {
+        if (copyDismissClock is not null) Dismiss();
         batchEntrance?.Stop(); batchEntrance = null;
         ResetShelfHover();
         var watch = Stopwatch.StartNew();
@@ -313,6 +351,9 @@ internal sealed partial class ShelfController : IDisposable
     }
     private void Dismiss()
     {
+        copyDismissCleanup?.Stop(); copyDismissCleanup = null;
+        if (copyDismissClock is { } fade) fade.Completed -= CopyDismissCompleted;
+        copyDismissClock = null;
         batchEntrance?.Stop(); batchEntrance = null;
         ResetShelfHover(); textHover.Hide(); hoverPreview.Hide(); HideDropTarget(); rope.Dismiss();
         foreach (var card in cards) if (card.IsVisible) card.Dismiss();
@@ -348,6 +389,7 @@ internal sealed partial class ShelfController : IDisposable
     private void DisplaysChanged(object? sender, EventArgs e) => timer.Dispatcher.BeginInvoke((Action)(() => { if (disposed) return; ResetEnvironment(true); Status?.Invoke(T("显示器布局已变化，已重置晾衣绳位置。")); }));
     public void Dispose()
     {
+        if (copyDismissClock is not null) Dismiss();
         disposed = true; timer.Stop(); batchEntrance?.Stop(); batchEntrance = null;
         SystemEvents.DisplaySettingsChanged -= DisplaysChanged; SystemParameters.StaticPropertyChanged -= SystemMotionChanged;
         SystemEvents.PowerModeChanged -= PowerChanged; SystemEvents.SessionSwitch -= SessionChanged;

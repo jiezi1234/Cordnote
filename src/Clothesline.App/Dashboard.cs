@@ -13,7 +13,7 @@ internal sealed partial class Dashboard
     private async System.Threading.Tasks.Task CopyEntry(LibraryEntry entry)
     {
         using var lease = library?.AcquireLease(entry.Path);
-        try { var data = await ShellTransfer.CopyDataAsync(entry.Path); Clipboard.SetDataObject(data, true); SetStatus(T("已复制：") + entry.Title); }
+        try { var data = await ShellTransfer.CopyDataAsync(entry.Path); await ShellTransfer.WriteClipboardAsync(data); SetStatus(T("已复制：") + entry.Title); }
         catch (Exception ex) { SetStatus(ex.Message); }
     }
     private LibraryEntry? SelectedShelfEntry => shelfList.SelectedItem as LibraryEntry;
