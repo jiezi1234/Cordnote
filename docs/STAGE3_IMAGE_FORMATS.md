@@ -32,10 +32,6 @@ Release 构建 0 警告、0 错误；本次完整回归一次通过 430 项：Co
 
 图片解码沿用进程内 WPF/WIC，当前未像录像那样设置独立解码进程和硬超时；不能用正常/损坏样本测试证明异常系统解码器永不挂起。系统组件故障隔离、HDR/10-bit、ICC、旋转元数据、Live Photo 和多图 HEIF 仍需继续验证。
 
-![本机实际检测结果](images/stage3-image-formats.png)
-
-![英文界面及模拟缺少组件状态](images/stage3-image-formats-en.png)
-
 ## 待人工核验
 
 - [ ] 从旧版升级，原图片、录像、编辑原版关联与设置保留；旧目录里的 WebP/HEIC 不自动大量导入。

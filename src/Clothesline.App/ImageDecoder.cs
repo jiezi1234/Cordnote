@@ -65,7 +65,6 @@ internal static class ImageDecoder
     }
     internal static readonly TimeSpan Timeout = TimeSpan.FromSeconds(20);
     internal static int CacheCount { get { lock (cacheGate) return cache.Count; } }
-    internal static void ClearCache() { lock (cacheGate) cache.Clear(); }
     private static string Key(string path) => Path.GetFullPath(path).ToUpperInvariant() + "|" + CollectionEngine.Signature(path);
     private static Cached? Find(string key)
     {

@@ -23,9 +23,9 @@
 
 ## 本仓库与依赖
 
-v0.22.0 控制面板使用用户提供的 `make-believe-os.html` 作为视觉与组件参考，保留蓝白配色、像素文件夹、硬边窗口和按钮反馈；动态云纹使用从该文件整理的离线 WebGL 着色器，静态降级 PNG 也来自该着色器。参考文件保存在 `docs/design/make-believe-os-reference.html`，未将其描述为本项目原创素材。
+早期控制面板以用户提供的 `make-believe-os.html` 为视觉参考，动态云纹与静态降级图来自该参考文件的 WebGL 着色器。参考文件和当时的实现可在 Git 提交 `463f569` 中追溯。后续版本已移除该界面和云纹资源。
 
-像素字体 VT323 Regular 由 Peter Hull 创作，以 SIL Open Font License 1.1 提供，字体未经修改；完整许可见 `licenses/VT323-OFL.txt`。字体随程序内嵌，运行时无需访问 Google Fonts。
+早期界面内嵌了 Peter Hull 创作的 VT323 Regular 像素字体，使用 SIL Open Font License 1.1。字体已随该界面移除，历史许可保留在 `licenses/VT323-OFL.txt`。
 
 本仓库自身代码的发布许可证尚未确定。正式发布前必须明确许可，并补齐所有引入依赖的许可证及通知；本文件不替代第三方要求保留的原始许可文本。
 
