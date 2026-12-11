@@ -41,7 +41,7 @@ main {
   --row: 27px;
   --card-gap: 12px;
   display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--card-gap);
-  padding: 0 16px; height: 100%; width: 100%;
+  padding: 0 16px var(--card-gap); height: 100%; width: 100%;
 }
 h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 650; line-height: 1.25; }
 h2 svg { flex: none; stroke-width: 1.65; }

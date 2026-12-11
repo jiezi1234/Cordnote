@@ -137,7 +137,7 @@ internal sealed partial class Dashboard
             bool useWebBackdrop = settingsWeb.Visibility == Visibility.Visible && !SystemParameters.HighContrast;
             titleBar.Background = useWebBackdrop ? Brushes.Transparent : Brush("CanvasBrush");
             saveBar.Background = useWebBackdrop ? footerTint : Brush("SurfaceBrush");
-            titleBar.BorderBrush = saveBar.BorderBrush = useWebBackdrop ? Brushes.Transparent : Brush("LineBrush");
+            titleBar.BorderBrush = useWebBackdrop ? Brushes.Transparent : Brush("LineBrush");
         };
 
         githubCard = CreateGithubCard(links, github, desk);

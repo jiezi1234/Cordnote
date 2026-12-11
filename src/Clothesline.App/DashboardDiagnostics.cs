@@ -91,22 +91,27 @@ internal static class DashboardDiagnostics
                     do { if (await Web(expression) == "true") return true; await Task.Delay(75); } while (DateTime.UtcNow < deadline);
                     return false;
                 }
-                Task<bool> WebContentMeetsWindowBars()
+                Task<bool> WebContentReservesFooterGap()
                 {
                     var frame = (Grid)((Border)dashboard.Content).Child;
                     var header = frame.Children.OfType<Border>().Single(bar => Grid.GetRow(bar) == 0);
                     var footer = frame.Children.OfType<Border>().Single(bar => Grid.GetRow(bar) == 2);
                     return WaitForWeb(FormattableString.Invariant($$"""
                         (() => {
-                          const panel = document.querySelector('main').getBoundingClientRect();
+                          const content = document.querySelector('main');
+                          const panel = content.getBoundingClientRect();
                           const cards = document.querySelector('.settings-sheet').getBoundingClientRect();
+                          const style = getComputedStyle(content);
+                          const gap = parseFloat(style.rowGap) * Number(style.zoom);
+                          const footerTop = innerHeight - {{footer.ActualHeight}};
                           return Math.abs(innerHeight - {{frame.ActualHeight}}) <= 1
                             && Math.abs(panel.top - {{header.ActualHeight}}) <= 1
-                            && Math.abs(cards.bottom - (innerHeight - {{footer.ActualHeight}})) <= 1;
+                            && Math.abs(panel.bottom - footerTop) <= 1
+                            && gap >= 8 && Math.abs(footerTop - cards.bottom - gap) <= 1;
                         })()
                         """));
                 }
-                Check("dashboard-backdrop-spans-window-and-cards-meet-bars", await WebContentMeetsWindowBars());
+                Check("dashboard-backdrop-spans-window-and-cards-clear-footer", await WebContentReservesFooterGap());
                 await Web("""
                     const forest = getComputedStyle(document.body, '::before').backgroundImage.match(/^url\("([^"]+)"\)$/);
                     window.dashboardForestProbe = new Image();
@@ -396,7 +401,7 @@ internal static class DashboardDiagnostics
                 dashboard.Width = dashboard.MinWidth; dashboard.Height = dashboard.MinHeight; dashboard.UpdateLayout();
                 var button = Action("保存设置"); var bounds = button.TransformToAncestor((FrameworkElement)dashboard.Content).TransformBounds(new Rect(0, 0, button.ActualWidth, button.ActualHeight));
                 Check("save-remains-inside-small-window", bounds.Left >= 0 && bounds.Bottom <= ((FrameworkElement)dashboard.Content).ActualHeight && bounds.Right <= ((FrameworkElement)dashboard.Content).ActualWidth);
-                Check("dashboard-cards-meet-window-bars-at-minimum-size", await WebContentMeetsWindowBars());
+                Check("dashboard-cards-clear-footer-at-minimum-size", await WebContentReservesFooterGap());
                 await Task.Delay(400); // Wait for WebView2 to present the resized surface.
                 Capture(dashboard, Path.Combine(directory, "dashboard-small.png"));
                 protection.SelectedIndex = 2;
