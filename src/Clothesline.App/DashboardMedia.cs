@@ -86,6 +86,7 @@ internal sealed partial class Dashboard
         core.AddWebResourceRequestedFilter(ThumbnailOrigin + "*", CoreWebView2WebResourceContext.Image);
         core.WebResourceRequested += async (_, e) =>
         {
+            if (!e.Request.Uri.StartsWith(ThumbnailOrigin, StringComparison.Ordinal)) return;
             using var deferral = e.GetDeferral();
             try
             {

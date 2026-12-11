@@ -64,3 +64,7 @@ Fixtures 中的 WebP/HEIC/PNG 均为本项目生成的色块，不含用户照�
 ## coss UI 控制面板
 
 设置表单使用 [coss UI](https://coss.com/ui) 官方组件注册表的源码，保存在 `src/Cordnote.Web/vendor/coss/`。coss UI、Base UI、Lucide 和 class-variance-authority 的许可证随设置页面嵌入应用。
+
+## 控制面板森林背景
+
+控制面板将 Qoder 官网首屏的第三方美术素材保存为 `src/Clothesline.App/Assets/DashboardForest.png`，并作为静态背景呈现。 [Qoder 官网首屏](https://qoder.cn/qoder) · [森林原图](https://img.alicdn.com/imgextra/i1/O1CN01J2aQtKIBEUG6oxrm_!!6000000000084-2-tps-3360-1186.png)

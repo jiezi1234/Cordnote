@@ -13,6 +13,7 @@ namespace Clothesline.App;
 internal sealed partial class Dashboard
 {
     private DashboardPage currentSection = DashboardPage.Sources;
+    private readonly Border titleBar = new();
 
     private FrameworkElement CreateDesktop(ShelfController controller)
     {
@@ -61,8 +62,10 @@ internal sealed partial class Dashboard
             Text = "Cordnote", FontSize = 15, FontWeight = FontWeights.SemiBold,
             VerticalAlignment = VerticalAlignment.Center, Foreground = Brush("TextBrush")
         });
-        var titleBar = new Border { Child = header, Padding = new Thickness(16, 6, 12, 6), Background = Brush("CanvasBrush"), BorderBrush = Brush("LineBrush"), BorderThickness = new Thickness(0, 0, 0, 1) };
+        titleBar.Child = header; titleBar.Padding = new Thickness(16, 6, 12, 6);
+        titleBar.Background = Brush("CanvasBrush"); titleBar.BorderBrush = Brush("LineBrush"); titleBar.BorderThickness = new Thickness(0, 0, 0, 1);
         titleBar.MouseLeftButtonDown += (_, _) => { try { DragMove(); } catch (InvalidOperationException) { } };
+        Panel.SetZIndex(titleBar, 1);
         desk.Children.Add(titleBar);
 
         var body = new Grid { Margin = new Thickness(10, 6, 10, 6) };
@@ -81,9 +84,8 @@ internal sealed partial class Dashboard
         }
         AddLibrary(DashboardPage.Shelf, ShelfListPanel(), 0);
         AddLibrary(DashboardPage.History, HistoryPanel(), 1);
-        Grid.SetColumnSpan(settingsWeb, 2); Grid.SetRowSpan(settingsWeb, 2);
-        Panel.SetZIndex(settingsWeb, 1); body.Children.Add(settingsWeb);
         Grid.SetRow(body, 1); desk.Children.Add(body);
+        Grid.SetRowSpan(settingsWeb, 3); desk.Children.Add(settingsWeb);
 
         var linkBrush = Brush("Ink2Brush");
         var underline = new TextDecoration
@@ -125,7 +127,18 @@ internal sealed partial class Dashboard
         footer.Children.Add(links); footer.Children.Add(actions); footer.Children.Add(status);
         saveBar.Child = footer; saveBar.Background = Brush("SurfaceBrush"); saveBar.BorderBrush = Brush("LineBrush");
         saveBar.BorderThickness = new Thickness(0, 1, 0, 0); saveBar.Padding = new Thickness(8, 5, 7, 5);
+        Panel.SetZIndex(saveBar, 1);
         Grid.SetRow(saveBar, 2); desk.Children.Add(saveBar);
+        titleBar.SizeChanged += (_, e) => { if (e.HeightChanged) SendDashboardChrome(); };
+        saveBar.SizeChanged += (_, e) => { if (e.HeightChanged) SendDashboardChrome(); };
+        var footerTint = DemoAssets.Brush("#80F2F4F2");
+        settingsWeb.IsVisibleChanged += (_, _) =>
+        {
+            bool useWebBackdrop = settingsWeb.Visibility == Visibility.Visible && !SystemParameters.HighContrast;
+            titleBar.Background = useWebBackdrop ? Brushes.Transparent : Brush("CanvasBrush");
+            saveBar.Background = useWebBackdrop ? footerTint : Brush("SurfaceBrush");
+            titleBar.BorderBrush = saveBar.BorderBrush = useWebBackdrop ? Brushes.Transparent : Brush("LineBrush");
+        };
 
         githubCard = CreateGithubCard(links, github, desk);
         var panelOpen = false;

@@ -91,6 +91,33 @@ internal static class DashboardDiagnostics
                     do { if (await Web(expression) == "true") return true; await Task.Delay(75); } while (DateTime.UtcNow < deadline);
                     return false;
                 }
+                Task<bool> WebContentMeetsWindowBars()
+                {
+                    var frame = (Grid)((Border)dashboard.Content).Child;
+                    var header = frame.Children.OfType<Border>().Single(bar => Grid.GetRow(bar) == 0);
+                    var footer = frame.Children.OfType<Border>().Single(bar => Grid.GetRow(bar) == 2);
+                    return WaitForWeb(FormattableString.Invariant($$"""
+                        (() => {
+                          const panel = document.querySelector('main').getBoundingClientRect();
+                          const cards = document.querySelector('.settings-sheet').getBoundingClientRect();
+                          return Math.abs(innerHeight - {{frame.ActualHeight}}) <= 1
+                            && Math.abs(panel.top - {{header.ActualHeight}}) <= 1
+                            && Math.abs(cards.bottom - (innerHeight - {{footer.ActualHeight}})) <= 1;
+                        })()
+                        """));
+                }
+                Check("dashboard-backdrop-spans-window-and-cards-meet-bars", await WebContentMeetsWindowBars());
+                await Web("""
+                    const forest = getComputedStyle(document.body, '::before').backgroundImage.match(/^url\("([^"]+)"\)$/);
+                    window.dashboardForestProbe = new Image();
+                    if (forest) window.dashboardForestProbe.src = forest[1];
+                    """);
+                Check("dashboard-forest-decodes-from-local-resource", await WaitForWeb("""
+                    !matchMedia('(forced-colors: none) and (prefers-contrast: no-preference) and (prefers-reduced-transparency: no-preference)').matches
+                      || (window.dashboardForestProbe.src === 'https://assets.cordnote.invalid/dashboard-forest.png'
+                        && window.dashboardForestProbe.naturalWidth === 3360 && window.dashboardForestProbe.naturalHeight === 1186
+                        && getComputedStyle(document.body, '::before').filter.includes('#golden-forest-leaves'))
+                    """));
                 async Task SetInput(string id, string value)
                 {
                     await Web($"var input = document.getElementById('{id}'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(input, {JsonSerializer.Serialize(value)}); input.dispatchEvent(new Event('input', {{bubbles:true}}))");
@@ -369,6 +396,7 @@ internal static class DashboardDiagnostics
                 dashboard.Width = dashboard.MinWidth; dashboard.Height = dashboard.MinHeight; dashboard.UpdateLayout();
                 var button = Action("保存设置"); var bounds = button.TransformToAncestor((FrameworkElement)dashboard.Content).TransformBounds(new Rect(0, 0, button.ActualWidth, button.ActualHeight));
                 Check("save-remains-inside-small-window", bounds.Left >= 0 && bounds.Bottom <= ((FrameworkElement)dashboard.Content).ActualHeight && bounds.Right <= ((FrameworkElement)dashboard.Content).ActualWidth);
+                Check("dashboard-cards-meet-window-bars-at-minimum-size", await WebContentMeetsWindowBars());
                 await Task.Delay(400); // Wait for WebView2 to present the resized surface.
                 Capture(dashboard, Path.Combine(directory, "dashboard-small.png"));
                 protection.SelectedIndex = 2;

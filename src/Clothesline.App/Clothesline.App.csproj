@@ -24,4 +24,5 @@
   <ItemGroup><EmbeddedResource Include="Assets/Cordnote.ico" LogicalName="Cordnote.ico" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Assets/GithubWeb/index.html" LogicalName="Cordnote.GithubWeb.html" /></ItemGroup>
   <ItemGroup><EmbeddedResource Include="Assets/SettingsWeb.html" LogicalName="Cordnote.SettingsWeb.html" /></ItemGroup>
+  <ItemGroup><EmbeddedResource Include="Assets/DashboardForest.png" LogicalName="Cordnote.DashboardForest.png" /></ItemGroup>
 </Project>

@@ -41,19 +41,20 @@ main {
   --row: 27px;
   --card-gap: 12px;
   display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: var(--card-gap);
-  padding: 6px; height: 100%; width: 100%;
+  padding: 0 16px; height: 100%; width: 100%;
 }
 h2 { margin: 0; display: flex; align-items: center; gap: 8px; font-weight: 650; line-height: 1.25; }
 h2 svg { flex: none; stroke-width: 1.65; }
 .libraries { display: grid; grid-template-columns: minmax(0, 2.15fr) minmax(260px, 1fr); gap: var(--card-gap); min-height: 0; }
 .library, .settings-group {
   min-width: 0; border: 1px solid var(--color-border); border-radius: 14px;
+  background-color: var(--panel-surface, var(--color-card));
   transition: border-color 150ms ease-out;
 }
 .library::before, .settings-group::before { content: none; }
 .library:focus-within, .settings-group:focus-within { border-color: var(--color-ring); }
 .library { gap: 0; min-height: 0; overflow: hidden; }
-.library[data-library=browser] { background: var(--library-list-surface); }
+.library[data-library=browser] { --panel-surface: var(--library-list-surface); }
 .library-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 var(--gutter); min-height: 49px; }
 .library-header h2 { font-size: 16px; }
 [data-library=browser] .library-header { display: grid; grid-template-columns: 94px 52px minmax(0,1fr); gap: 7px; }
@@ -199,6 +200,31 @@ h2 svg { flex: none; stroke-width: 1.65; }
 .image-format-status p { padding-block: var(--result-padding); }
 .image-format-results { display: grid; gap: var(--result-gap); border-block: 1px solid var(--color-border); padding-block: var(--result-padding); }
 .image-format-popup > button { justify-self: end; }
+@media (forced-colors: none) and (prefers-contrast: no-preference) and (prefers-reduced-transparency: no-preference) {
+  body { background-color: #f2f4f2; }
+  #root { position: relative; }
+  body::before {
+    --forest-width: max(145vw, 245vh);
+    content: ""; position: fixed; inset: 0; pointer-events: none;
+    /* The original 3360px-wide PNG has 293px of transparent space below the trees. */
+    background: url("https://assets.cordnote.invalid/dashboard-forest.png") no-repeat;
+    background-size: var(--forest-width) auto;
+    background-position: center calc(100% + var(--forest-width) * .0872);
+    filter: url("#golden-forest-leaves");
+  }
+  @supports (backdrop-filter: blur(7px)) {
+    .library, .settings-group {
+      --glass-opacity: 78%;
+      --color-muted-foreground: #4e4235;
+      background-color: color-mix(in srgb, var(--panel-surface, var(--color-card)) var(--glass-opacity), transparent);
+      backdrop-filter: blur(7px);
+      border-color: #fffdf0b3;
+      box-shadow: 0 5px 16px #25362f30;
+    }
+    .library[data-library=shelf] { --glass-opacity: 70%; }
+    .library[data-library=browser] { --glass-opacity: 82%; }
+  }
+}
 @media (max-width: 940px) {
   main { --gutter: 10px; --card-gap: 10px; }
   .field { gap: 5px; }

@@ -15,6 +15,7 @@ namespace Clothesline.App;
 
 internal sealed partial class Dashboard
 {
+    private const string DashboardForestUrl = "https://assets.cordnote.invalid/dashboard-forest.png";
     private readonly WebView2CompositionControl settingsWeb = new() { Visibility = Visibility.Hidden, IsHitTestVisible = false, Focusable = false };
     private readonly TaskCompletionSource<bool> settingsLoaded = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private bool webConnected, webClosed;
@@ -41,6 +42,15 @@ internal sealed partial class Dashboard
                 initialNavigation = false;
             };
             core.NewWindowRequested += (_, e) => e.Handled = true;
+            core.AddWebResourceRequestedFilter(DashboardForestUrl, CoreWebView2WebResourceContext.Image, CoreWebView2WebResourceRequestSourceKinds.Document);
+            core.WebResourceRequested += (_, e) =>
+            {
+                if (e.Request.Uri != DashboardForestUrl) return;
+                var artwork = typeof(Dashboard).Assembly.GetManifestResourceStream("Cordnote.DashboardForest.png");
+                e.Response = artwork is not null
+                    ? core.Environment.CreateWebResourceResponse(artwork, 200, "OK", "Content-Type: image/png")
+                    : core.Environment.CreateWebResourceResponse(null, 404, "Not Found", "");
+            };
             RegisterThumbnailRequests(core);
             core.ProcessFailed += (_, _) => { if (!webClosed) ShowNativeSettings(); };
             core.WebMessageReceived += OnSettingsMessage;
@@ -70,6 +80,8 @@ internal sealed partial class Dashboard
     {
         if (webConnected && !webClosed) settingsWeb.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(message));
     }
+
+    private void SendDashboardChrome() => PostSettings(new { type = "chrome", top = titleBar.ActualHeight, bottom = saveBar.ActualHeight });
 
     private void SendSettingsDraft()
     {
@@ -135,6 +147,7 @@ internal sealed partial class Dashboard
             {
                 case "ready":
                     webConnected = true;
+                    SendDashboardChrome();
                     SendSettingsConfiguration();
                     SendSettingsDraft(); SendSettingInfo(); _ = SendDashboardMedia();
                     break;

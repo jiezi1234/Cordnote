@@ -19,9 +19,11 @@ type Configuration = { type: "init"; lang: string; browse: string; groups: Group
 type FormatCheck = { status: "checking" } | { status: "ready"; results: { name: string; available: boolean }[] } | { status: "error"; message: string };
 type Message = Configuration | { type: "focus"; id: string } | { type: "draft"; version: number; values: Values }
   | { type: "info"; values: Values; capacityOptions?: CapacityOption[] } | ({ type: "library" } & MediaSnapshot)
+  | { type: "chrome"; top: number; bottom: number }
   | { type: "image-formats"; state: FormatCheck }
   | { type: "shortcut-recording"; id: string; prompt: string; hint: string } | { type: "shortcut-recording"; id: null };
 const host = window.chrome?.webview;
+const dashboardRoot = document.getElementById("root")!;
 const groupIcons = { sources: FolderOpen, collection: Inbox, shortcuts: Keyboard, appearance: SlidersHorizontal };
 const labels: Record<string, [string, string]> = {
   sources: ["来源目录", "Folders"], collection: ["收集", "Collection"], shortcuts: ["快捷键与启动", "Shortcuts & startup"], appearance: ["外观", "Appearance"],
@@ -55,6 +57,7 @@ function Settings() {
     function receive(event: MessageEvent<Message>) {
       const message = event.data;
       switch (message.type) {
+        case "chrome": dashboardRoot.style.paddingBlock = `${message.top}px ${message.bottom}px`; break;
         case "init": document.documentElement.lang = message.lang; setConfig(message); break;
         case "focus": {
           if (message.id === "history-search") setMediaScope("history");
@@ -80,17 +83,18 @@ function Settings() {
   }, []);
 
   useLayoutEffect(() => {
-    const root = panel.current;
-    if (!root || !configured) return;
-    function fit() {
-      const scale = Math.min(1, window.innerWidth / 790, window.innerHeight / 440);
+    const content = panel.current;
+    if (!content || !configured) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { width, height } = entry.contentRect;
+      const scale = Math.min(1, width / 790, height / 440);
       if (scale <= 0) return;
-      root!.style.zoom = String(scale);
-      root!.style.width = Math.floor(window.innerWidth / scale) + "px";
-      root!.style.height = Math.floor(window.innerHeight / scale) + "px";
-    }
-    fit(); window.addEventListener("resize", fit);
-    return () => window.removeEventListener("resize", fit);
+      content.style.zoom = String(scale);
+      content.style.width = Math.floor(width / scale) + "px";
+      content.style.height = Math.floor(height / scale) + "px";
+    });
+    observer.observe(dashboardRoot);
+    return () => observer.disconnect();
   }, [configured]);
 
   useEffect(() => {
@@ -221,4 +225,24 @@ function Settings() {
     })}</div>
   </main>;
 }
-createRoot(document.getElementById("root")!).render(<Settings />);
+createRoot(dashboardRoot).render(<>
+  <svg className="absolute" width="0" height="0" aria-hidden="true">
+    <filter id="golden-forest-leaves" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+      {/* Use the green-over-red difference to select foliage without changing the original alpha. */}
+      <feColorMatrix in="SourceGraphic" result="foliage" values="
+         0  0  0  0  0
+         0  0  0  0  0
+         0  0  0  0  0
+       -14 14  0  0  0" />
+      <feColorMatrix in="SourceGraphic" result="gold" values="
+        .12 1    .02 0 .015
+        .08 .90  .01 0 .025
+        .18 .31  .27 0 .020
+         0   0    0  1  0" />
+      <feComposite in="gold" in2="foliage" operator="in" result="leaves" />
+      <feComposite in="SourceGraphic" in2="foliage" operator="out" result="trunks" />
+      <feComposite in="trunks" in2="leaves" operator="arithmetic" k2="1" k3="1" />
+    </filter>
+  </svg>
+  <Settings />
+</>);
