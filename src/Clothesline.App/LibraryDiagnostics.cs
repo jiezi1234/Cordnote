@@ -77,7 +77,15 @@ internal static class LibraryDiagnostics
                 var copy2 = ImageFiles.Export(original.Path, Path.Combine(fixtures, "export.png"));
                 Check("export-never-overwrites", copy1 != copy2 && ImageFiles.Hash(copy1) == ImageFiles.Hash(copy2));
                 var sourceHash = ImageFiles.Hash(original.Path);
-                Check("clipboard-canonical-png-roundtrip", await runtime.Collector.ImportClipboard(ImageFiles.Png(original.Image), sourceHash, 1024 * 1024));
+                var clipboardMetadata = new BitmapMetadata("png");
+                clipboardMetadata.SetQuery("/tEXt/{str=Description}", "Cordnote generated screenshot");
+                var clipboardEncoder = new PngBitmapEncoder();
+                clipboardEncoder.Frames.Add(BitmapFrame.Create(original.Image, null, clipboardMetadata, null));
+                using var clipboardPng = new MemoryStream();
+                clipboardEncoder.Save(clipboardPng);
+                var capture = await ClipboardCollector.EncodePngAsync(clipboardPng.ToArray());
+                Check("clipboard-png-encoding-preserves-pixels", capture.Hash == sourceHash);
+                Check("clipboard-canonical-png-roundtrip", await runtime.Collector.ImportClipboard(capture.Bytes, capture.Hash, 1024 * 1024));
                 var owned = runtime.Store.Entries().Single(e => e.Source == "Clipboard");
                 Check("managed-file-readable-original-dimensions", ImageFiles.Read(owned.Path).PixelWidth == 960);
                 var beforeSecondSource = runtime.Store.Entries().Count;

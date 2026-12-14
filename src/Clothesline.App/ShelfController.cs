@@ -17,6 +17,7 @@ namespace Clothesline.App;
 
 internal sealed partial class ShelfController : IDisposable
 {
+    private const int AutomaticRevealRetryMilliseconds = 2000;
     private readonly RopeWindow rope = new();
     private readonly List<CardWindow> cards = new();
     private readonly HashSet<CardWindow> retiring = new();
@@ -36,6 +37,7 @@ internal sealed partial class ShelfController : IDisposable
     private double cardScale = 1;
     private long nextPrune;
     private bool presented;
+    private (long Deadline, bool Stagger)? deferredAutomaticReveal;
     private bool suspended, locked, disconnected;
     internal bool SessionBlocked => suspended || locked || disconnected;
     public event Action? EnvironmentRecovered;
@@ -106,10 +108,11 @@ internal sealed partial class ShelfController : IDisposable
     {
         var desired = items.ToArray();
         var hang = batch == ShelfBatchMotion.Hang;
+        if (desired.Length == 0) CancelDeferredAutomaticReveal();
         if (cards.Select(c => c.Item).SequenceEqual(desired))
         {
             if (hang) CloseParkedBatchCards();
-            if (reveal && !presented) Show(hang);
+            if (reveal && !presented) Show(hang, retryWhenFullscreen: true);
             return;
         }
         if (copyDismissClock is not null) Dismiss();
@@ -147,7 +150,7 @@ internal sealed partial class ShelfController : IDisposable
         if (hang) CloseParkedBatchCards();
         if (cards.Count == 0 && wasVisible) gate.Show(clock.ElapsedMilliseconds);
         if (wasVisible) Present(hang);
-        else if (reveal) Show(hang);
+        else if (reveal) Show(hang, retryWhenFullscreen: true);
         if (takeDown)
         {
             var pending = new Queue<CardWindow>(departing.Where(card => card.BatchTakeDownPending));
@@ -211,15 +214,23 @@ internal sealed partial class ShelfController : IDisposable
         Show();
     }
     public void Show() => Show(false);
-    private void Show(bool stagger)
+    private void Show(bool stagger, bool retryWhenFullscreen = false)
     {
         if (CardInteractionBusy || SessionBlocked) return;
         if (presented) { gate.Show(clock.ElapsedMilliseconds); return; }
         var monitor = Native.MonitorAt(Native.Cursor);
-        if (SuppressFullscreen && Native.IsFullscreen(monitor)) { Status?.Invoke(T("当前显示器为全屏窗口，已暂缓显示。")); return; }
+        if (SuppressFullscreen && Native.IsFullscreen(monitor))
+        {
+            // The screenshot can reach the clipboard before the fullscreen snipping UI closes.
+            if (retryWhenFullscreen) deferredAutomaticReveal = (clock.ElapsedMilliseconds + AutomaticRevealRetryMilliseconds, stagger);
+            Status?.Invoke(T("当前显示器为全屏窗口，已暂缓显示。"));
+            return;
+        }
+        CancelDeferredAutomaticReveal();
         Prepare(monitor); gate.Show(clock.ElapsedMilliseconds); Present(stagger);
     }
-    public void Hide() { gate.Hide(); Dismiss(); }
+    internal void CancelDeferredAutomaticReveal() => deferredAutomaticReveal = null;
+    public void Hide() { CancelDeferredAutomaticReveal(); gate.Hide(); Dismiss(); }
     private void HideAfterCopy()
     {
         if (!presented) return;
@@ -297,8 +308,14 @@ internal sealed partial class ShelfController : IDisposable
         if (!presented && activeMonitor?.Handle != monitor.Handle) Prepare(monitor);
         var target = activeMonitor ?? monitor;
         var busy = Busy || Native.GetAsyncKeyState(1) < 0;
+        var fullscreen = SuppressFullscreen && Native.IsFullscreen(target);
+        if (deferredAutomaticReveal is { } request)
+        {
+            if (now >= request.Deadline || presented) CancelDeferredAutomaticReveal();
+            else if (!fullscreen && !busy) Show(request.Stagger);
+        }
         gate.Tick(now, DesktopGeometry.Trigger(target.Bounds, scale).Contains(cursor),
-            presented && (shelfArea.Contains(cursor) || textHover.KeepsShelfOpen(now, cursor) || hoverPreview.KeepsShelfOpen(now, cursor)), busy, SuppressFullscreen && Native.IsFullscreen(target));
+            presented && (shelfArea.Contains(cursor) || textHover.KeepsShelfOpen(now, cursor) || hoverPreview.KeepsShelfOpen(now, cursor)), busy, fullscreen);
         if (gate.Visible && !presented) Present();
         else if (!gate.Visible && presented) Dismiss();
         TrackHoverPreview(now, cursor, Native.GetAsyncKeyState(1) < 0 || Native.GetAsyncKeyState(2) < 0 || Native.GetAsyncKeyState(4) < 0, Native.GetAsyncKeyState(0x1B) < 0);

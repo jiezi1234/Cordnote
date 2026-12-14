@@ -136,9 +136,29 @@ internal static class CompatibilityDiagnostics
                             Native.GetWindowRect(handle, out var actual);
                             Native.DwmGetWindowAttribute(handle, 9, out Native.Rect frame, System.Runtime.InteropServices.Marshal.SizeOf<Native.Rect>());
                             Check("native-fullscreen-detection-" + mode, Native.IsFullscreen(monitor) == (mode == "fullscreen"), new { bounds, actual = actual.Pixels, frame = frame.Pixels, style = Native.GetWindowLongPtrW(handle, -16).ToInt64(), foreground = Native.GetForegroundWindow().ToInt64(), handle = handle.ToInt64() });
-                            if (mode == "fullscreen") { shelf.SuppressFullscreen = true; shelf.Hide(); shelf.Toggle(); Check("native-fullscreen-suppresses-reveal", !shelf.Visible); shelf.SuppressFullscreen = false; }
+                            if (mode == "fullscreen")
+                            {
+                                runtime.ApplySettings(runtime.Settings with { ShowNew = true, SuppressFullscreen = true });
+                                shelf.Hide(); shelf.Toggle();
+                                Check("native-fullscreen-suppresses-reveal", !shelf.Visible);
+
+                                var screenshot = DemoAssets.Create(Path.Combine(run, "clipboard-fixture"))[1];
+                                var previousCount = shelf.Count;
+                                var imported = await runtime.Collector.ImportClipboard(ImageFiles.Png(screenshot.Image), ImageFiles.Hash(screenshot.Image), runtime.Settings.MaxManagedBytes);
+                                await Wait(() => shelf.Count > previousCount, 2000);
+                                Check("capture-is-collected-without-opening-over-fullscreen", imported && Native.IsFullscreen(monitor) && !shelf.Visible);
+                            }
                         }
-                        finally { if (!child.HasExited) { child.CloseMainWindow(); if (!child.WaitForExit(2000)) child.Kill(true); } }
+                        finally
+                        {
+                            if (!child.HasExited && (!child.CloseMainWindow() || !child.WaitForExit(500))) child.Kill(true);
+                        }
+                        if (mode == "fullscreen")
+                        {
+                            await Wait(() => shelf.Visible, 2000);
+                            Check("capture-opens-automatically-when-fullscreen-closes", shelf.Visible);
+                            shelf.Hide();
+                        }
                     }
                     foreach (var locale in UiText.Languages)
                     {

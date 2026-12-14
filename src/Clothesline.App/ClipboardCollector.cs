@@ -67,17 +67,21 @@ internal sealed class ClipboardCollector : IDisposable
                 if (text is not null && enabled && current == GetClipboardSequenceNumber()) await acceptText(text);
                 return;
             }
-            BitmapSource? image = null;
+            (byte[] Bytes, string Hash) result;
             if (data.GetDataPresent("PNG", false) && data.GetData("PNG", false) is MemoryStream png)
             {
                 if (png.Length > ImageFiles.MaxFileBytes) return;
-                using var copy = new MemoryStream(png.ToArray());
-                image = BitmapDecoder.Create(copy, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+                var bytes = png.ToArray();
+                if (current != GetClipboardSequenceNumber()) return;
+                result = await EncodePngAsync(bytes);
             }
-            image ??= Clipboard.GetImage();
-            if (image is null || current != GetClipboardSequenceNumber()) return;
-            image.Freeze();
-            var result = await Task.Run(() => (Bytes: ImageFiles.Png(image), Hash: ImageFiles.Hash(image)));
+            else
+            {
+                var image = Clipboard.GetImage();
+                if (image is null || current != GetClipboardSequenceNumber()) return;
+                image.Freeze();
+                result = await Task.Run(() => EncodeBitmap(image));
+            }
             if (enabled && current == GetClipboardSequenceNumber()) await accept(result.Bytes, result.Hash);
         }
         catch (COMException)
@@ -87,6 +91,21 @@ internal sealed class ClipboardCollector : IDisposable
         }
         catch (Exception ex) { Status?.Invoke(T("剪贴板内容未收集：") + ex.Message); }
     }
+    internal static Task<(byte[] Bytes, string Hash)> EncodePngAsync(byte[] bytes)
+        => Task.Run(() =>
+        {
+            // A frozen frame still accesses its decoder's dispatcher when WPF copies its metadata.
+            using var stream = new MemoryStream(bytes, writable: false);
+            var image = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
+            return EncodeBitmap(image);
+        });
+
+    private static (byte[] Bytes, string Hash) EncodeBitmap(BitmapSource image)
+    {
+        var hash = ImageFiles.Hash(image);
+        return (ImageFiles.Png(image), hash);
+    }
+
     internal static string? ReadText(IDataObject data)
     {
         var text = (data.GetDataPresent(DataFormats.UnicodeText, false) ? data.GetData(DataFormats.UnicodeText, false) : data.GetData(DataFormats.Text, false)) as string;

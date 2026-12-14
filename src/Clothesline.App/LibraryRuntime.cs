@@ -141,6 +141,11 @@ internal sealed partial class LibraryRuntime : IDisposable
         Settings = settings;
         if (!languageOnly)
         {
+            if (!settings.ShowNew)
+            {
+                revealPending = false;
+                shelf.CancelDeferredAutomaticReveal();
+            }
             shelf.ReduceMotion = settings.ReduceMotion; shelf.SuppressFullscreen = settings.SuppressFullscreen;
             shelf.RevealProtectionSeconds = settings.RevealProtectionSeconds;
             shelf.SetCardSize(settings.CardSizePercent);
