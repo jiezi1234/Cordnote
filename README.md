@@ -4,9 +4,9 @@
 
 截了几张图，又复制了一段文字，等到要发的时候还得切回窗口找？绳笺把这些内容挂在 Windows 桌面顶部。用的时候随手拿，闲时自动收起。
 
-**Windows 11 x64 · 公开测试版** · [下载 Cordnote](https://github.com/jiezi1234/Cordnote/releases)
+**Windows 11 x64 · 公开测试版** · [下载 Cordnote](https://github.com/jiezi1234/Cordnote/releases) · [查看操作演示](#操作演示)
 
-![绳笺控制面板示意，展示晾衣绳、卡片列表和设置](docs/images/dashboard-single-panel.png)
+![绳笺控制面板，展示当前晾衣绳、卡片列表和设置](docs/images/dashboard-single-panel.png)
 
 ## 下载与安装
 
@@ -32,6 +32,51 @@
 - **拖动排序和发送**。沿着晾衣绳拖动卡片即可重新排序。截图可以拖进微信聊天框，也能拖到支持文件拖放的网页上传区。[拖放说明](docs/DRAG_AND_DROP.md)
 - **批量取下与找回**。按 `Ctrl + Alt + K` 取下整绳卡片，再按一次挂回这一批。也可以在控制面板的「本地历史」里搜索并重新挂上需要的卡片。
 - **按习惯调整**。在控制面板可修改快捷键、卡片大小、晾衣绳容量及全屏时的收起行为，也能设置历史保留期限和存储上限。
+
+## 操作演示
+
+### Windows 截图自动上绳
+
+![用 Windows 截图工具截取图片，截图自动挂到屏幕顶部](docs/images/demos/windows-screenshot.webp)
+
+<details>
+<summary>悬停编辑图片和便签</summary>
+
+**给截图打码**
+
+![悬停打开图片编辑器，对示例编号打码后自动保存](docs/images/demos/edit-image.webp)
+
+**修改文字便签**
+
+![悬停把便签里的周五改成周四，修改自动保存](docs/images/demos/edit-text.webp)
+
+</details>
+
+<details>
+<summary>把截图拖到微信或网页</summary>
+
+**拖进微信聊天框**
+
+![把晾衣绳上的截图拖进微信文件传输助手的输入框](docs/images/demos/drag-to-wechat.webp)
+
+**拖到网页上传区**
+
+![把截图拖到网页的文件上传区域](docs/images/demos/drag-to-upload.webp)
+
+</details>
+
+<details>
+<summary>批量取下和从本地历史找回</summary>
+
+**全部取下，再按一次挂回**
+
+![用 Ctrl + Alt + K 取下所有卡片，再按一次挂回原来的一批](docs/images/demos/clear-and-restore.webp)
+
+**从本地历史重新挂上**
+
+![在控制面板的本地历史中选中一张截图并重新挂上](docs/images/demos/local-history.webp)
+
+</details>
 
 ## 本地数据与隐私
 
