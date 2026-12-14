@@ -221,15 +221,12 @@ h2 svg { flex: none; stroke-width: 1.65; }
   }
   @supports (backdrop-filter: blur(7px)) {
     .library, .settings-group {
-      --glass-opacity: 78%;
       --color-muted-foreground: #4e4235;
-      background-color: color-mix(in srgb, var(--panel-surface, var(--color-card)) var(--glass-opacity), transparent);
+      background-color: color-mix(in srgb, var(--color-card) 78%, transparent);
       backdrop-filter: blur(7px);
       border-color: #fffdf0b3;
       box-shadow: 0 5px 16px #25362f30;
     }
-    .library[data-library=shelf] { --glass-opacity: 70%; }
-    .library[data-library=browser] { --glass-opacity: 82%; }
   }
 }
 @media (max-width: 940px) {
