@@ -65,9 +65,15 @@ internal static class DashboardDiagnostics
                 async Task<bool> GithubShowsContributions(int total)
                 {
                     var value = JsonSerializer.Serialize($"{total} contributions in");
+                    var tooltip = JsonSerializer.Serialize($"{total} contributions");
+                    var expression = $$"""
+                        document.querySelector('.cordnote-card')?.textContent.includes({{value}}) === true
+                          && [...document.querySelectorAll('.cordnote-card [class~="group/cell"] span')]
+                            .some(span => span.textContent === {{tooltip}})
+                        """;
                     for (var i = 0; i < 40; i++)
                     {
-                        if (await githubWeb.CoreWebView2.ExecuteScriptAsync($"document.querySelector('.cordnote-card')?.textContent.includes({value}) === true") == "true") return true;
+                        if (await githubWeb.CoreWebView2.ExecuteScriptAsync(expression) == "true") return true;
                         await Task.Delay(50);
                     }
                     return false;
@@ -239,7 +245,7 @@ internal static class DashboardDiagnostics
                 dashboard.CheckGithubHoverForDiagnostics(outsideWindow, 3100);
                 dashboard.CheckGithubHoverForDiagnostics(outsideWindow, 3320);
                 Check("github-card-closes-after-leaving-window", !dashboard.GithubCardOpen);
-                Check("github-card-hover-does-not-refresh-contributions", contributionRequests == 1);
+                Check("github-card-hover-reuses-recent-contributions", contributionRequests == 1);
 
                 githubLink.RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
                 dashboard.Hide();
@@ -412,6 +418,24 @@ internal static class DashboardDiagnostics
                 for (var i = 0; i < 40 && contributionRequests < 3; i++) await Task.Delay(50);
                 await Task.Delay(200);
                 Check("failed-github-refresh-keeps-last-available-data", contributionRequests == 3 && await GithubShowsContributions(22));
+                dashboard.CloseGithubCardForDiagnostics();
+                await githubWeb.CoreWebView2.ExecuteScriptAsync("""
+                    (() => {
+                      const now = performance.now.bind(performance);
+                      performance.now = () => now() + 61_000;
+                    })()
+                    """);
+                try
+                {
+                    githubLink.RaiseEvent(new RoutedEventArgs(Hyperlink.ClickEvent));
+                    dashboard.PauseGithubHoverForDiagnostics();
+                    Check("reopening-github-card-refreshes-older-contributions", await GithubShowsContributions(44) && contributionRequests == 4);
+                }
+                finally
+                {
+                    dashboard.CloseGithubCardForDiagnostics();
+                    await githubWeb.CoreWebView2.ExecuteScriptAsync("delete performance.now");
+                }
                 dashboard.Close(); dashboard = null;
                 foreach (var locale in UiText.Languages)
                 {

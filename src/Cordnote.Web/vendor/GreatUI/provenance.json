@@ -1,7 +1,7 @@
 {
   "source": "https://www.great-ui.com/r/github-card.json",
   "component": "components/ui/GithubCard.tsx",
-  "sha256": "f562079b96af396190058c598f5ae7e147e04116cb7ab11df81308832f6efffd",
+  "sha256": "293bc4f1af2229570e0f3192393eb8a0dbe77acd45fd0fc3ef2f58fea8db1c3f",
   "modified": true,
   "retrieved": "2026-11-11"
 }

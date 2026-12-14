@@ -17,6 +17,7 @@ declare global { interface Window {
 
 const mode = window.cordnoteMode === "donate" || new URLSearchParams(window.location.search).get("mode") === "donate" ? "donate" : "github";
 const githubUsername = "jiezi1234";
+const contributionRefreshIntervalMs = 60_000;
 type Contribution = { date: string; count: number; level: number };
 
 function App() {
@@ -28,11 +29,14 @@ function App() {
   const post = (message: unknown) => window.chrome?.webview?.postMessage(message);
   useEffect(() => {
     let pendingRefresh: AbortController | undefined;
+    let lastRefreshStarted: number | undefined;
+    let cardOpen = false;
     const refreshContributions = async () => {
       if (mode !== "github") return;
       pendingRefresh?.abort();
       const request = new AbortController();
       pendingRefresh = request;
+      lastRefreshStarted = performance.now();
       try {
         const response = await fetch(`https://github-contributions-api.jogruber.de/v4/${githubUsername}`, {
           cache: "no-store", signal: request.signal,
@@ -44,6 +48,7 @@ function App() {
           setContributions(data.contributions);
         }
       } catch { /* Keep the last successfully loaded contribution history. */ }
+      finally { if (pendingRefresh === request) pendingRefresh = undefined; }
     };
     const onMessage = (event: MessageEvent) => {
       const message = event.data as { type?: string; open?: boolean; x?: number; y?: number } | undefined;
@@ -52,7 +57,11 @@ function App() {
         return;
       }
       if (message?.type === "card-open") {
-        setOpen(message.open === true);
+        const opening = message.open === true;
+        if (opening && !cardOpen && lastRefreshStarted !== undefined
+          && performance.now() - lastRefreshStarted >= contributionRefreshIntervalMs) void refreshContributions();
+        cardOpen = opening;
+        setOpen(opening);
         return;
       }
       if (message?.type !== "card-pointer") return;

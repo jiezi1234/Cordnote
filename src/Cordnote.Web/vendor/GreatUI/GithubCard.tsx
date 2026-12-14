@@ -387,7 +387,7 @@ export const GithubCard = ({
                   />
                   {mounted && day.date && (
                     <div className="pointer-events-none absolute bottom-full left-1/2 z-[60] mb-2 hidden -translate-x-1/2 rounded bg-neutral-900/95 px-2 py-1 text-[10px] font-semibold whitespace-nowrap text-white shadow-md group-hover/cell:block dark:bg-neutral-100/95 dark:text-neutral-900">
-                      <span>{day.count} commits</span> on {formatDate(day.date)}
+                      <span>{day.count} {day.count === 1 ? "contribution" : "contributions"}</span> on {formatDate(day.date)}
                     </div>
                   )}
                 </div>
